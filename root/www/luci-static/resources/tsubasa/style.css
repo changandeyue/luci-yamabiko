@@ -1,0 +1,141 @@
+#tsubasa {
+	--ts-line: rgba(123, 142, 162, .25);
+	--ts-soft: rgba(112, 139, 168, .065);
+	--ts-accent: #0d9488;
+	--ts-radius: 14px;
+	line-height: 1.6;
+	overflow-wrap: anywhere;
+}
+#tsubasa [hidden], #tsubasa [role=status]:empty { display: none !important; }
+#tsubasa :is(.ts-header, .ts-card, .ts-block, fieldset) { box-sizing: border-box; min-width: 0; border-radius: var(--ts-radius); }
+#tsubasa .ts-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+	padding: 1.4rem 1.6rem;
+	color: white;
+	background: repeating-radial-gradient(ellipse 42% 190% at 47% 195%, transparent 0 13px, #d4fffc11 14px 15px, transparent 16px 22px),
+		linear-gradient(108deg, #122740, #12465c 60%, #06665d);
+}
+#tsubasa .ts-brand { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 1rem; }
+#tsubasa .ts-brand::before {
+	content: ''; grid-row: span 2; width: 3rem; height: 2.8rem;
+	background: linear-gradient(120deg, #fff, #62f2df);
+	clip-path: polygon(0 34%, 100% 0, 47% 100%, 36% 59%, 79% 17%, 28% 49%);
+}
+#tsubasa .ts-header h2, #tsubasa .ts-heading {
+	padding: 0; margin: 0; color: inherit; border: 0; box-shadow: none; background: transparent;
+}
+#tsubasa .ts-header h2 { color: white; font-size: 1.65rem; letter-spacing: .03em; font-weight: 700; }
+#tsubasa .ts-brand small { color: #a0ede5; font-size: .66rem; letter-spacing: .14em; margin-top: .3rem; }
+#tsubasa .ts-header .ts-actions { margin: 0; }
+#tsubasa .ts-header .btn { color: white; background: #ffffff10; border: 1px solid #ffffff50; }
+#tsubasa .ts-header .btn:hover { background: #ffffff28; }
+#tsubasa .ts-header .ts-actions small { color: white; margin-right: .35rem; font-variant-numeric: tabular-nums; }
+#tsubasa .ts-metrics, #tsubasa .ts-split { display: grid; gap: .85rem; }
+#tsubasa .ts-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: .95rem 0; }
+#tsubasa .ts-card, #tsubasa .ts-block { padding: 1.15rem 1.25rem; border: 1px solid var(--ts-line); }
+#tsubasa .ts-card { background: var(--ts-soft); }
+#tsubasa .ts-card small { display: flex; align-items: center; gap: .55rem; font-size: .88rem; }
+#tsubasa .ts-card small::before {
+	content: ''; flex: 0 0 8px; height: 8px; border-radius: 50%;
+	background: var(--ts-dot, #8898aa); box-shadow: 0 0 0 4px var(--ts-halo, #8898aa22);
+}
+#tsubasa .ts-ok { --ts-dot: #10b981; --ts-halo: #10b98122; background: #10b9810c; }
+#tsubasa .ts-alert { --ts-dot: #e29121; --ts-halo: #e2912122; background: #e291210c; }
+#tsubasa .ts-card strong { display: block; margin-top: .55rem; font-size: clamp(.95rem, 1.25vw, 1.17rem); font-variant-numeric: tabular-nums; }
+#tsubasa fieldset { margin: 0; padding: 1.15rem; width: 100%; line-height: 1.6; }
+#tsubasa .ts-tabs { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: 1rem; padding: .3rem; border-radius: .8rem; background: var(--ts-soft); }
+#tsubasa .ts-tabs .btn { flex: 1 0 auto; margin: 0; border: 0; color: inherit; background: transparent; font-size: .94rem; text-transform: none; }
+#tsubasa .ts-tabs .btn:hover { background: #0d948814; }
+#tsubasa .ts-tabs [aria-pressed=true], #tsubasa .ts-tabs [aria-pressed=true]:hover { background: #08776f; color: #fff; font-weight: 600; }
+#tsubasa .ts-split { grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr)); }
+#tsubasa .ts-heading { font-weight: 600; font-size: 1.08rem; margin: .25rem 0 1rem; }
+#tsubasa .ts-heading::before { content: ''; display: inline-block; vertical-align: -.1em; width: 4px; height: 1em; margin-right: .65rem; border-radius: 4px; background: var(--ts-accent); }
+#tsubasa .ts-block + .ts-block { margin-top: .9rem; }
+#tsubasa .ts-split .ts-block { margin: 0; }
+#tsubasa .ts-block + .ts-split { margin-top: .9rem; }
+.ts-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin: 1rem 0 0; }
+.ts-actions .btn, #tsubasa .btn { margin: 0; border-radius: 8px; padding: .48rem .95rem; }
+/* Argon dark assigns the same important background to normal and apply actions. */
+.ts-actions .btn.cbi-button-apply, #tsubasa .ts-actions .cbi-button-apply { color: #fff !important; background: #08776f !important; border-color: #08776f !important; }
+#tsubasa .ts-actions .cbi-button-apply:hover { background: #06665d !important; }
+#tsubasa .btn:focus-visible, .ts-actions .btn:focus-visible { outline: 2px solid #2bbeb1; outline-offset: 2px; }
+#tsubasa .ts-draft { margin-right: auto; font-size: .9em; }
+.ts-rows, #tsubasa .ts-field {
+	display: grid; grid-template-columns: minmax(7.5rem, 29%) minmax(0, 1fr); align-items: center;
+	gap: .65rem 1rem; margin: .9rem 0;
+}
+.ts-rows dd, .ts-rows dt { float: none; width: auto; padding: 0; margin: 0; text-align: left; overflow-wrap: anywhere; }
+.ts-rows dt, #tsubasa .ts-counters, #tsubasa .ts-note { opacity: .85; }
+#tsubasa .ts-counters:not(:empty) { display: block; padding: .55rem .8rem; font-size: .9em; border-radius: .6rem; background: var(--ts-soft); }
+#tsubasa .ts-field label { margin: 0; }
+#tsubasa .ts-field :is(input, select) { width: 100%; max-width: 34rem; min-width: 0; box-sizing: border-box; margin: 0; border-radius: 7px; }
+#tsubasa .ts-error:not(:empty) { display: block; margin-top: .35rem; font-size: .88em; }
+#tsubasa .ts-field [aria-invalid=true] { border-color: #e06554; box-shadow: 0 0 0 2px #e065541a; }
+#tsubasa pre, .ts-preview { white-space: pre-wrap; overflow-wrap: anywhere; padding: .9rem; line-height: 1.8; border-radius: 8px; }
+#tsubasa p, .ts-note { margin: .65rem 0; padding: 0; line-height: 1.7; }
+#tsubasa [role=status]:not(:empty), #tsubasa .ts-warning, .ts-warning { border-radius: 6px; padding: .65rem .9rem; margin: .85rem 0; border-left: 3px solid #0d9488; background: #0d948810; }
+#tsubasa .ts-warning, .ts-warning { border-color: #e29121; background: #e2912114; }
+#tsubasa .ts-toolbar, #tsubasa .ts-selection, #tsubasa .ts-filter {
+	display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem;
+}
+#tsubasa .ts-toolbar .ts-heading, #tsubasa .ts-toolbar .ts-actions, #tsubasa .ts-profile .ts-actions { margin: 0; }
+#tsubasa .ts-selection { margin: 1rem 0; padding: .8rem 1rem; border-radius: 10px; background: linear-gradient(110deg, #10b98118, #10b98106); }
+#tsubasa .ts-selection strong { display: block; margin-top: .12rem; }
+#tsubasa .ts-badge { flex: none; border-radius: 2rem; padding: .12rem .6rem; background: #708ba827; font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+#tsubasa .ts-attention { background: #e2912124; }
+#tsubasa .ts-sources { display: flex; gap: .15rem; border-radius: 9px; padding: .2rem; background: var(--ts-soft); }
+#tsubasa .ts-sources .btn { padding: .35rem .8rem; border: 0; color: inherit; background: transparent; }
+#tsubasa .ts-sources [aria-pressed=true], #tsubasa .ts-selected { background: #08776f !important; color: white !important; }
+#tsubasa .ts-filter input { flex: 1 1 12rem; width: auto; margin: 0; border-radius: 9px; max-width: none; min-width: 0; }
+#tsubasa .ts-library { display: grid; gap: .55rem; margin: 1rem 0 .6rem; }
+#tsubasa .ts-empty { padding: 1.3rem; text-align: center; border: 1px dashed var(--ts-line); border-radius: 10px; }
+#tsubasa .ts-profile {
+	position: relative; display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) minmax(8rem, 24%) minmax(11rem, auto);
+	align-items: center; gap: .8rem; padding: .85rem 1rem; border: 1px solid var(--ts-line); border-radius: 10px;
+}
+#tsubasa .ts-profile:focus-within, #tsubasa .ts-profile:hover { border-color: #0d948888; background: var(--ts-soft); }
+#tsubasa .ts-profile.ts-current { border-color: var(--ts-accent); background: #12b4a10c; }
+#tsubasa .ts-identity { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .6rem; min-width: 0; }
+#tsubasa .ts-identity strong { font-size: 1.02rem; }
+#tsubasa .ts-endpoint { font-family: ui-monospace, Consolas, monospace; font-size: .92rem; opacity: .87; flex-basis: 100%; }
+#tsubasa .ts-capacity, #tsubasa .ts-protocol { opacity: .8; }
+#tsubasa .ts-profile .ts-actions { position: static; justify-content: flex-end; gap: .4rem; }
+#tsubasa .ts-pick { position: static; background: transparent; border: 1px solid var(--ts-accent); color: inherit; }
+#tsubasa .ts-pick::after { content: ''; position: absolute; inset: 0; border-radius: 10px; cursor: pointer; }
+#tsubasa .ts-selected { padding: .42rem .8rem; border-radius: 8px; }
+#tsubasa .ts-remove { position: relative; z-index: 1; padding-inline: .65rem; background: transparent; color: inherit; }
+#tsubasa .ts-remove:hover { color: #cf5545; }
+@media (max-width: 820px) {
+	#tsubasa .ts-profile { grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .6rem; padding: .75rem; }
+	#tsubasa .ts-protocol { grid-row: 2; grid-column: 1; }
+	#tsubasa .ts-profile .ts-actions { grid-row: 1 / span 2; grid-column: 2; flex-direction: column; }
+}
+#tsubasa .ts-card { box-shadow: 0 4px 14px #153f6007; }
+#tsubasa .ts-card.ts-ok { background: linear-gradient(110deg, #10b98111, #10b98104); }
+#tsubasa .ts-card.ts-alert { background: linear-gradient(110deg, #e291211a, #e2912104); }
+#tsubasa .ts-tabs { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+#tsubasa .ts-tabs .btn { min-width: 0; padding-inline: .35rem; }
+@media (max-width: 960px) {
+	#tsubasa .ts-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+	#tsubasa .ts-tabs .btn:nth-child(5) { grid-column: span 2; }
+	#tsubasa .ts-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+	#tsubasa .ts-sources { width: 100%; }
+	#tsubasa .ts-sources .btn { flex: 1; }
+	#tsubasa .ts-toolbar .ts-actions { gap: .35rem; }
+	#tsubasa .ts-toolbar .btn { font-size: .86rem; }
+	#tsubasa .ts-profile .ts-selected { font-size: .8rem; padding-inline: .5rem; }
+	#tsubasa .ts-field { grid-template-columns: minmax(0, 1fr); gap: .3rem; }
+	#tsubasa .ts-header, #tsubasa .ts-block, #tsubasa .ts-card { padding: .9rem; }
+	#tsubasa .ts-header .ts-actions small, #tsubasa .ts-draft { width: 100%; }
+	#tsubasa fieldset { padding: .55rem; }
+	#tsubasa .ts-metrics { gap: .5rem; margin: .6rem 0; }
+	#tsubasa .btn { padding: .45rem .6rem; }
+	#tsubasa .ts-tabs .btn { font-size: .85rem; padding-inline: .3rem; }
+	.ts-rows { grid-template-columns: minmax(5.5rem, 34%) minmax(0, 1fr); gap: .65rem; }
+}

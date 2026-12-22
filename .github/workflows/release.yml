@@ -1,0 +1,56 @@
+name: Build LuCI and track yamabiko
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+  schedule:
+    - cron: '23 */6 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - run: go test -count=1 ./backend && go vet ./backend
+      - run: node --test tests/view.test.cjs
+      - run: python3 tests/release_test.py
+      - if: github.event_name != 'schedule'
+        run: python3 build.py app
+      - if: github.event_name != 'schedule'
+        uses: actions/upload-artifact@v4
+        with:
+          name: luci-x86_64-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+  publish:
+    if: github.repository == 'hurried9326/luci-yamabiko' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: publish-luci-yamabiko
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: Publish missing core IPKs and the versioned LuCI manager
+        run: python3 tools/publish.py
+        env:
+          GH_TOKEN: ${{ github.token }}

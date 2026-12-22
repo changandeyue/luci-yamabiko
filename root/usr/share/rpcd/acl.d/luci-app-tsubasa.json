@@ -1,0 +1,7 @@
+{
+	"luci-app-tsubasa": {
+		"description": "Manage the local Tsubasa client",
+		"read": { "ubus": { "tsubasa": [ "status", "clashInfo", "routeCheck", "coreInfo", "library" ] } },
+		"write": { "ubus": { "tsubasa": [ "save", "rollbackPreview", "rollback", "service", "purge", "clashPreview", "clashApply", "clashDisable", "exitCheck", "coreInstall", "profile", "coreFetch", "appCheck", "appInstall" ] } }
+	}
+}

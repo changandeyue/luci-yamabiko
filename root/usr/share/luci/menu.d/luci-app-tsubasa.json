@@ -1,0 +1,8 @@
+{
+	"admin/services/tsubasa": {
+		"title": "Tsubasa",
+		"order": 65,
+		"action": { "type": "view", "path": "tsubasa" },
+		"depends": { "acl": [ "luci-app-tsubasa" ] }
+	}
+}

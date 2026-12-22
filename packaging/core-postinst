@@ -1,0 +1,5 @@
+#!/bin/sh
+if [ -z "$IPKG_INSTROOT" ] && [ "$PKG_UPGRADE" = 1 ] && [ -x /usr/libexec/rpcd/tsubasa ]; then
+	/usr/libexec/rpcd/tsubasa upgrade-core || echo 'Tsubasa: 核心已更新，未确认重启成功，请检查配置和运行状态。' >&2
+fi
+exit 0

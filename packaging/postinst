@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+. "${IPKG_INSTROOT}/lib/functions.sh"
+root="${IPKG_INSTROOT}"
+add_group_and_user luci-app-tsubasa
+if [ -z "$root" ]; then
+	rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*.json
+	/etc/init.d/rpcd reload
+fi
+exit 0

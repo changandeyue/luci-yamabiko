@@ -1,0 +1,4 @@
+#!/bin/sh
+# Never turn a failed optional adapter into an OpenClash startup failure.
+[ "$#" = 1 ] && [ -s /etc/tsubasa/link.json ] && /usr/libexec/rpcd/tsubasa hook "$1" >/dev/null 2>&1
+exit 0

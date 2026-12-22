@@ -1,0 +1,9 @@
+/.cache/
+/dist/
+__pycache__/
+*.ipk
+*.pem
+*.key
+.env
+.env.*
+/.goose/

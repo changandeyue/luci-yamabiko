@@ -1,0 +1,13 @@
+#!/bin/sh
+if [ -z "$IPKG_INSTROOT" ] && [ "$PKG_UPGRADE" != 1 ]; then
+	# An already stopped service has no procd object to delete. Include
+	# instances in respawn backoff, not just those with a live PID.
+	state=$(ubus call service list '{"name":"tsubasa"}') || exit 1
+	if echo "$state" | grep -q '"tsubasa"'; then
+		/etc/init.d/tsubasa stop || exit 1
+	fi
+	/usr/libexec/rpcd/tsubasa unlink || { echo 'Tsubasa: 请先确认服务已停止并解除联动，再卸载。' >&2; exit 1; }
+	rm -f /var/run/tsubasa/yamabiko.toml /var/run/tsubasa/revision
+	/etc/init.d/tsubasa disable
+fi
+exit 0

@@ -1,0 +1,5 @@
+#!/bin/sh
+if [ -z "$IPKG_INSTROOT" ] && [ "$PKG_UPGRADE" != 1 ] && [ -x /etc/init.d/tsubasa ]; then
+	/etc/init.d/tsubasa stop
+fi
+exit 0

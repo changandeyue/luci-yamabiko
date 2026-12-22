@@ -1,0 +1,6 @@
+#!/bin/sh
+if [ -z "$IPKG_INSTROOT" ] && [ "$PKG_UPGRADE" != 1 ]; then
+	rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*.json /var/run/tsubasa.events /var/run/tsubasa.link
+	/etc/init.d/rpcd reload
+fi
+exit 0
