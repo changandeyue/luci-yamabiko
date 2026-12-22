@@ -75,6 +75,14 @@ func sourceName(path string) string {
 }
 
 func linkStatus() (bool, string) {
+	return linkStatusWith(true, false, "")
+}
+
+func linkStatusCached(hasSource bool, knownSource string) (bool, string) {
+	return linkStatusWith(false, hasSource, knownSource)
+}
+
+func linkStatusWith(fresh, hasSource bool, knownSource string) (bool, string) {
 	intent, report := readLink(linkPath), readLink(linkReport)
 	if intent.Parent == "" {
 		return false, report.Message
@@ -83,7 +91,11 @@ func linkStatus() (bool, string) {
 		return false, "等待 OpenClash 重新生成配置"
 	}
 	if report.Injected {
-		if report.Source == "" || report.Source != sourceName(ocOption("config_path")) {
+		currentSource := knownSource
+		if !hasSource {
+			currentSource = sourceName(ocOption("config_path"))
+		}
+		if report.Source == "" || report.Source != currentSource {
 			return false, "配置已切换，等待重新生成"
 		}
 		// OpenClash may reserialize after our hook (e.g. provider paths).
@@ -92,12 +104,19 @@ func linkStatus() (bool, string) {
 		if err := checkConfigFile(path); err != nil {
 			return false, err.Error()
 		}
-		names, err := openClash.adapter("verify_scope", path, intent.Parent, intent.Port)
-		if err != nil {
-			return false, "尚未在最终生成配置中确认联动，请检查其他覆写"
+		run := func() (string, error) {
+			return openClash.adapter("verify_scope", path, intent.Parent, intent.Port)
 		}
-		if isolationScope(splitGroups(names)) != intent.Isolation {
-			return false, "最终生成配置的自动组范围已改变，请检查其他覆写并重新预览"
+		if fresh {
+			names, err := run()
+			if err != nil {
+				return false, "尚未在最终生成配置中确认联动，请检查其他覆写"
+			}
+			if isolationScope(splitGroups(names)) != intent.Isolation {
+				return false, "最终生成配置的自动组范围已改变，请检查其他覆写并重新预览"
+			}
+		} else if ok, msg := cachedVerifyScope(statusCacheDir, path, openClash.script, intent.Parent, intent.Port, intent.Isolation, run); !ok {
+			return false, msg
 		}
 	}
 	return report.Injected, report.Message

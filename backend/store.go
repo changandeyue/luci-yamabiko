@@ -72,9 +72,54 @@ func parseUCI(data []byte) (saved, error) {
 	return c, nil
 }
 
+func parseUCIFile(data []byte) (saved, bool) {
+	var c saved
+	fields := map[string]*string{"host": &c.Host, "port": &c.Port, "listen": &c.Listen, "transport": &c.Transport, "sni": &c.SNI, "obfs": &c.Obfs, "paths": &c.Paths, "fec": &c.FEC, "tcp": &c.TCP, "udp": &c.UDP, "revision": &c.Revision, "previous": &c.Previous}
+	seen := make(map[string]bool, len(fields))
+	header := false
+	for _, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		if !header {
+			if line != "config client 'main'" {
+				return saved{}, false
+			}
+			header = true
+			continue
+		}
+		rest, ok := strings.CutPrefix(line, "option ")
+		if !ok {
+			return saved{}, false
+		}
+		k, v, ok := strings.Cut(rest, " ")
+		if !ok || seen[k] {
+			return saved{}, false
+		}
+		v = strings.TrimSpace(v)
+		p, ok := fields[k]
+		if !ok || len(v) < 2 || v[0] != '\'' || v[len(v)-1] != '\'' || strings.ContainsRune(v[1:len(v)-1], '\'') {
+			return saved{}, false
+		}
+		seen[k] = true
+		*p = v[1 : len(v)-1]
+	}
+	if !header || !revisionPattern.MatchString(c.Revision) || (c.Previous != "" && !revisionPattern.MatchString(c.Previous)) || c.check() != nil {
+		return saved{}, false
+	}
+	return c, true
+}
+
 func load() (saved, error) {
-	if _, err := os.Stat(configFile); os.IsNotExist(err) {
+	data, err := os.ReadFile(configFile)
+	if os.IsNotExist(err) {
 		return saved{}, nil
+	}
+	if err == nil {
+		if c, ok := parseUCIFile(data); ok {
+			return c, nil
+		}
 	}
 	// An absolute package path bypasses /var/run/uci and uncommitted deltas.
 	// Only the file published by persist may select a credential's endpoint.

@@ -50,15 +50,15 @@ func status() response {
 	active, _ := os.ReadFile(runtimeDir + "/revision")
 	log, _ := os.ReadFile(events)
 	_, oc := os.Stat("/etc/init.d/openclash")
-	_, boot := command(initPath, "enabled")
-	linked, message := linkStatus()
-	v := version()
-	b, libraryErr := readLibrary(privateDir)
+	boot := bootEnabled()
+	linked, message := linkStatusCached(false, "")
+	v := cachedVersion(statusCacheDir, binary, version)
+	libGen, nodeCount, libErr := cachedLibrarySummary(statusCacheDir, privateDir)
 	r := response{
 		"config": c.Settings, "revision": c.Revision, "previous": c.Previous != "", "credential": validPassword(c.password()),
-		"version": v, "supported": supported, "compatible": compatible(v), "libraryGeneration": b.Generation, "libraryError": libraryErr != nil, "nodeCount": len(b.Nodes), "running": id > 0, "registered": registered, "procd": procErr == nil,
+		"version": v, "supported": supported, "compatible": compatible(v), "libraryGeneration": libGen, "libraryError": libErr, "nodeCount": nodeCount, "running": id > 0, "registered": registered, "procd": procErr == nil,
 		"instance": instanceID(id), "process": processCounters(id), "port": port, "socks": socksReady(port), "pending": id > 0 && string(active) != c.Revision,
-		"events": string(log), "openclash": oc == nil, "boot": boot == nil, "linked": linked, "linkMessage": message,
+		"events": string(log), "openclash": oc == nil, "boot": boot, "linked": linked, "linkMessage": message,
 	}
 	if err != nil {
 		r["configError"] = err.Error()
@@ -170,6 +170,7 @@ func purge(revision, generation string) error {
 			return errors.New("清理配置失败")
 		}
 	}
+	_ = os.RemoveAll(statusCacheDir)
 	return nil
 }
 

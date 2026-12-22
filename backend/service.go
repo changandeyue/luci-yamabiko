@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -117,18 +116,48 @@ func parseCounters(data string) response {
 	return r
 }
 
+func bootEnabled() bool {
+	entries, err := os.ReadDir("/etc/rc.d")
+	if err != nil {
+		_, err = command(initPath, "enabled")
+		return err == nil
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if len(name) == 10 && name[0] == 'S' && name[1] >= '0' && name[1] <= '9' && name[2] >= '0' && name[2] <= '9' && name[3:] == "tsubasa" {
+			target, err := os.Readlink("/etc/rc.d/" + name)
+			if err == nil && (target == "../init.d/tsubasa" || target == initPath) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // A successful dial alone may belong to some other daemon on the same port.
 func ownedPort(id int) string {
 	if id <= 0 {
 		return ""
 	}
-	files, _ := filepath.Glob(fmt.Sprintf("/proc/%d/fd/*", id))
-	inodes := make(map[string]bool)
-	for _, f := range files {
-		target, err := os.Readlink(f)
-		if err == nil {
-			inodes[target] = true
+	fdDir := fmt.Sprintf("/proc/%d/fd", id)
+	entries, err := os.ReadDir(fdDir)
+	if err != nil {
+		return ""
+	}
+	inodes := make(map[string]struct{}, len(entries))
+	for _, entry := range entries {
+		target, err := os.Readlink(fdDir + "/" + entry.Name())
+		if err != nil {
+			continue
 		}
+		if rest, ok := strings.CutPrefix(target, "socket:["); ok {
+			if inode, ok := strings.CutSuffix(rest, "]"); ok && inode != "" {
+				inodes[inode] = struct{}{}
+			}
+		}
+	}
+	if len(inodes) == 0 {
+		return ""
 	}
 	f, err := os.Open("/proc/net/tcp")
 	if err != nil {
@@ -138,7 +167,10 @@ func ownedPort(id int) string {
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		fields := strings.Fields(scanner.Text())
-		if len(fields) < 10 || fields[3] != "0A" || !strings.HasPrefix(fields[1], "0100007F:") || !inodes["socket:["+fields[9]+"]"] {
+		if len(fields) < 10 || fields[3] != "0A" || !strings.HasPrefix(fields[1], "0100007F:") {
+			continue
+		}
+		if _, ok := inodes[fields[9]]; !ok {
 			continue
 		}
 		n, err := strconv.ParseUint(fields[1][9:], 16, 16)

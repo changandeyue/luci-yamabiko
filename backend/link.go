@@ -27,7 +27,7 @@ func clashInfo() response {
 	_, missing := os.Stat("/etc/init.d/openclash")
 	name := sourceName(ocOption("config_path"))
 	intent := readLink(linkPath)
-	active, msg := linkStatus()
+	active, msg := linkStatusCached(true, name)
 	c, err := load()
 	r := response{"installed": missing == nil, "parent": intent.Parent, "enabled": intent.Parent != "", "active": active, "message": msg, "source": name, "port": c.Listen, "revision": c.Revision, "ready": false, "hook": hookInstalled(), "route": "未验证", "groups": []string{}}
 	if missing != nil {

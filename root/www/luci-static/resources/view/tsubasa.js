@@ -36,6 +36,9 @@ const warn = (v) => E('p', { 'class': 'ts-warning' }, text(v));
 const heading = (v) => E('h3', { 'class': 'ts-heading' }, text(v));
 const section = (...nodes) => E('div', { 'class': 'ts-block' }, nodes);
 const clock = () => new Date().toTimeString().slice(0, 8);
+const NODE_KEYS = new Set(['link', 'host', 'port', 'password', 'listen']);
+const TRANSPORT_KEYS = new Set(['transport', 'sni', 'obfs', 'paths', 'fec', 'tcp', 'udp']);
+const setClass = (el, cls) => el.setAttribute('class', cls);
 
 function button(label, fn, style) {
 	return E('button', { 'type': 'button', 'class': 'btn cbi-button ' + (style || ''), 'click': fn }, text(label));
@@ -64,9 +67,10 @@ function comparison(base, next, password, restoring = false) {
 function groupPicker(list, groups, current) {
 	const parent = E('select', { id: 'ts-parent' });
 	const count = E('label', { 'for': 'ts-parent' });
+	const lowered = groups.map(name => [name, name.toLowerCase()]);
 	function filter(query, selected) {
 		const term = query.trim().toLowerCase();
-		const matches = groups.filter(name => name.toLowerCase().includes(term));
+		const matches = term ? lowered.filter(([, l]) => l.includes(term)).map(([n]) => n) : groups;
 		count.textContent = '父组 · ' + matches.length + ' / ' + groups.length;
 		parent.replaceChildren(E('option', { value: '' }, text(matches.length ? '请选择手选组' : '没有匹配的手选组')),
 			...matches.map(name => E('option', { value: name }, text(name))));
@@ -96,24 +100,39 @@ return view.extend({
 
 	render: function(initial) {
 		const writable = L.hasViewPermission();
-		const fields = {}, hints = {};
+		const fields = {}, hints = {}, fieldRows = {};
 		const draft = E('div', { 'class': 'ts-draft' });
-		const sync = E('small');
+		const sync = E('small', { 'class': 'ts-sync' });
 		const counters = E('span', { 'class': 'ts-counters' });
 		const stale = E('div', { 'role': 'status' });
 		let baseline = initial, latest = initial, captured, paused = false, failed = false, validating = false;
-		let rendered, updateSelection, draftDirty = false;
-		const metrics = E('div', { 'class': 'ts-metrics' });
-		const overview = E('div');
-		const diagnostics = E('div');
+		let updateSelection, draftDirty = false, activeTab = 0;
+		let metricsKey, overviewKey, diagKey, dirtyOverview = true, dirtyDiag = true, lastCounters = '', lastStale = false, lastLinkStopped = false;
+		let resetPasswordPeek;
+		const metricSlots = Array.from({ length: 4 }, () => {
+			const label = E('small');
+			const value = E('strong');
+			const card = E('div', { 'class': 'ts-card' }, [label, value]);
+			return { card, label, value };
+		});
+		const metrics = E('div', { 'class': 'ts-metrics' }, metricSlots.map(s => s.card));
+		const overview = E('div', { 'class': 'ts-page' });
+		const diagnostics = E('div', { 'class': 'ts-page' });
 		const routeResult = E('p', { 'role': 'status' });
 		let checkedRevision, lastExit, probing = false;
-		const clash = E('div');
+		const clash = E('div', { 'class': 'ts-page' });
 		const linkWarning = E('div');
 		const clashFeedback = E('p', { 'role': 'status', 'aria-live': 'polite' });
 		const feedback = E('p', { 'role': 'status', 'aria-live': 'polite' });
 		const panel = E('fieldset', { 'class': 'cbi-section' });
 		let revision = initial.revision, busy = false, sequence = 0, clashSequence = 0;
+		const lastFieldInvalid = {}, lastFieldHint = {};
+		let lastDraftText = '', lastDraftDirty = null, lastNodeTabCls = '', lastTransportTabCls = '';
+		const tabButtons = [];
+
+		function updateSyncClass() {
+			setClass(sync, 'ts-sync' + (failed ? ' ts-stale' : paused ? ' ts-paused' : ''));
+		}
 
 		function fill(s) {
 			revision = s.revision;
@@ -121,6 +140,7 @@ return view.extend({
 			validating = false;
 			for (const key of Object.keys(fields))
 				fields[key].value = ['link', 'password'].includes(key) ? '' : s.config[key] || (key === 'listen' ? '10808' : '');
+			if (resetPasswordPeek) resetPasswordPeek();
 			fields.password.placeholder = s.credential ? '留空沿用原密码；更换服务器或端口时请重新填写' : '请输入服务器设置的密码';
 			updateDraft();
 		}
@@ -181,6 +201,7 @@ return view.extend({
 				feedback.textContent = '正在通过本地 SOCKS5 检测两个 HTTPS 出口服务…';
 				lastExit = null;
 				probing = true;
+				renderMetrics(latest);
 				showOverview(latest);
 				showDiagnostics(latest);
 				try {
@@ -191,23 +212,34 @@ return view.extend({
 					} else feedback.textContent = reply.state === 'unavailable' ? '检测忙或客户端未就绪，请稍后重试。' : '未能确认当前运行版本与端口，请刷新后再检测。';
 				} finally {
 					probing = false;
-					rendered = undefined;
+					metricsKey = overviewKey = diagKey = undefined;
 					try { display(await status()); }
-					catch (e) { lastExit = null; markStale(); showOverview(latest); showDiagnostics(latest); }
+					catch (e) { lastExit = null; markStale(); renderMetrics(latest); showOverview(latest); showDiagnostics(latest); }
 				}
 			})), 'cbi-button-apply');
 		}
 
-		function showOverview(s) {
+		function renderMetrics(s) {
 			const cards = [
-				['核心进程', !s.procd ? '未知' : s.running ? '运行中' : s.registered ? '等待重试或已退出' : '已停止', s.running, !s.procd || s.registered && !s.running],
-				['本地 SOCKS5', s.socks ? '127.0.0.1:' + s.port : s.port ? '握手失败' : '未监听', s.socks, s.running && !s.socks],
-				lastExit ? ['上次出口检测', lastExit.label, lastExit.ok, !lastExit.ok] : ['公网出口', probing ? '正在检测…' : '未检测'],
-				['OpenClash', s.linked ? '生成配置已注入' : s.openclash ? '未注入' : '未检测到', s.linked]
+				['核心进程', !s.procd ? '未知' : s.running ? '运行中' : s.registered ? '等待重试或已退出' : '已停止', s.running, !s.procd || s.registered && !s.running, !!s.running],
+				['本地 SOCKS5', s.socks ? '127.0.0.1:' + s.port : s.port ? '握手失败' : '未监听', s.socks, s.running && !s.socks, false],
+				lastExit ? ['上次出口检测', lastExit.label, lastExit.ok, !lastExit.ok, false] : ['公网出口', probing ? '正在检测…' : '未检测', false, false, false],
+				['OpenClash', s.linked ? '生成配置已注入' : s.openclash ? '未注入' : '未检测到', s.linked, false, false]
 			];
-			metrics.replaceChildren(...cards.map(([name, value, ok, problem]) => E('div', {
-				'class': 'ts-card ' + (problem ? 'ts-alert' : ok ? 'ts-ok' : '')
-			}, [E('small', {}, text(name)), E('strong', {}, text(value))])));
+			const nextKey = JSON.stringify(cards);
+			if (nextKey === metricsKey) return;
+			metricsKey = nextKey;
+			for (let i = 0; i < 4; i++) {
+				const [name, value, ok, problem, live] = cards[i];
+				const slot = metricSlots[i];
+				setClass(slot.card, 'ts-card' + (problem ? ' ts-alert' : ok ? ' ts-ok' : '') + (live ? ' ts-live' : ''));
+				slot.label.textContent = name;
+				slot.value.textContent = value;
+			}
+		}
+
+		function showOverview(s) {
+			dirtyOverview = false;
 			const config = s.config;
 			const details = section(heading('客户端'), rows([
 				['yamabiko', s.version || '未安装或不可执行'],
@@ -239,8 +271,10 @@ return view.extend({
 			const stopped = s.linked && s.procd && !s.running;
 			const warning = '客户端已停止。Tsubasa 节点仍在，选中后不可用。';
 			if (stopped) summary.push(warn(warning));
-			linkWarning.replaceChildren(...(stopped ? [warn(warning)] : []));
-			if (s.events) summary.push(E('small', {}, text('最近事件')), note(s.events.split('\n')[0]));
+			if (s.events) {
+				const firstLine = s.events.split('\n', 1)[0];
+				if (firstLine) summary.push(E('div', { 'class': 'ts-event-latest' }, [E('small', {}, text('最近事件')), E('span', {}, text(firstLine))]));
+			}
 			summary.push(actions(...(canProbe(s) ? [probeButton(s)] : []), button(s.revision ? '查看节点' : '配置节点', () => select(1)), button('选择节点', () => select(5)), button('查看诊断', () => select(4))));
 			overview.replaceChildren(E('div', { 'class': 'ts-split' }, [details, section(...summary)]));
 		}
@@ -269,6 +303,7 @@ return view.extend({
 		}
 
 		function showDiagnostics(s) {
+			dirtyDiag = false;
 			const probe = [heading('公网出口 · 手动检测')];
 			if (probing) probe.push(note('正在等待 Cloudflare 和 ipify 的 HTTPS 响应…'));
 			else if (lastExit) {
@@ -286,7 +321,7 @@ return view.extend({
 				routeResult.textContent = clock() + ' · ' + (result.message || '未能确认服务器路由。');
 			}, routeResult)), button('下载脱敏报告', downloadReport)), routeResult,
 			note('报告仅包含本机状态快照和资源计数，不含手动检测结果、地址、端口、凭据、组名、路由或事件原文。')),
-			section(heading('最近的管理事件'), E('pre', {}, text(s.events || '暂无记录')))];
+			section(heading('最近的管理事件'), E('pre', { 'class': 'ts-log' }, text(s.events || '暂无记录')))];
 			if (writable) {
 				const controls = [];
 				if (s.previous) controls.push(button('恢复上一版', showRollback));
@@ -303,6 +338,7 @@ return view.extend({
 		function markStale() {
 			failed = true;
 			sync.textContent = '状态更新失败，当前为上次读数。';
+			updateSyncClass();
 			if (updateSelection) updateSelection();
 		}
 
@@ -312,23 +348,49 @@ return view.extend({
 			failed = false;
 			captured = new Date().toISOString();
 			sync.textContent = '更新于 ' + clock();
+			updateSyncClass();
 			const { process, ...rest } = s;
 			const stats = [];
 			if (process && Number.isFinite(process.rssKiB)) stats.push('常驻内存 ' + (process.rssKiB / 1024).toFixed(1) + ' MiB');
 			if (process && Number.isInteger(process.threads)) stats.push(process.threads + ' 个线程');
-			counters.textContent = stats.join('  ·  ');
+			const counterText = stats.join('  ·  ');
+			if (counterText !== lastCounters) {
+				lastCounters = counterText;
+				counters.textContent = counterText;
+			}
 			if (s.revision !== checkedRevision) routeResult.textContent = '';
-			if (s.revision !== revision) {
-				if (!stale.children.length) stale.replaceChildren(warn('配置已在其他窗口修改，当前表单仍保留原值。'), actions(button('重新载入', reloadForm)));
-			} else stale.replaceChildren();
+			const isStale = s.revision !== revision;
+			if (isStale !== lastStale) {
+				lastStale = isStale;
+				if (isStale) stale.replaceChildren(warn('配置已在其他窗口修改，当前表单仍保留原值。'), actions(button('重新载入', reloadForm)));
+				else stale.replaceChildren();
+			}
+			const isLinkStopped = !!(s.linked && s.procd && !s.running);
+			if (isLinkStopped !== lastLinkStopped) {
+				lastLinkStopped = isLinkStopped;
+				linkWarning.replaceChildren(...(isLinkStopped ? [warn('客户端已停止。Tsubasa 节点仍在，选中后不可用。')] : []));
+			}
 			// Keep control focus, event text selection and the draft intact on routine polls.
 			if (lastExit && (!canProbe(s) || lastExit.revision !== s.revision || lastExit.instance !== s.instance)) lastExit = null;
-			const key = JSON.stringify([rest, lastExit]);
-			if (updateSelection && (recovered || key !== rendered)) updateSelection();
-			if (key === rendered) return;
-			showOverview(s);
-			showDiagnostics(s);
-			rendered = key;
+			renderMetrics(s);
+			const nextOverviewKey = JSON.stringify([rest.config, rest.revision, rest.credential, rest.version, rest.supported,
+				rest.compatible, rest.libraryError, rest.nodeCount, rest.running, rest.registered, rest.procd, rest.instance,
+				rest.port, rest.socks, rest.pending, rest.configError, rest.openclash, rest.boot, rest.linked, rest.linkMessage,
+				rest.events ? rest.events.split('\n', 1)[0] : '', lastExit, probing]);
+			const nextDiagKey = JSON.stringify([rest.revision, rest.previous, rest.credential, rest.version, rest.supported,
+				rest.compatible, rest.running, rest.registered, rest.procd, rest.instance, rest.socks, rest.pending,
+				rest.configError, rest.events, rest.libraryGeneration, lastExit, probing]);
+			if (updateSelection && (recovered || nextOverviewKey !== overviewKey || nextDiagKey !== diagKey)) updateSelection();
+			if (nextOverviewKey !== overviewKey) {
+				overviewKey = nextOverviewKey;
+				if (activeTab === 0) showOverview(s);
+				else dirtyOverview = true;
+			}
+			if (nextDiagKey !== diagKey) {
+				diagKey = nextDiagKey;
+				if (activeTab === 4) showDiagnostics(s);
+				else dirtyDiag = true;
+			}
 		}
 
 		function changeClash(fn) {
@@ -414,15 +476,27 @@ return view.extend({
 			if (token === clashSequence) clash.append(clashFeedback);
 		}
 
-		function field(key, label, options, hint) {
+		function field(key, label, options, hint, extra) {
 			const id = 'ts-' + key;
 			const attrs = { 'id': id, 'disabled': writable ? null : 'disabled', 'autocomplete': 'off', 'spellcheck': 'false',
 				'aria-describedby': id + '-hint', 'input': updateDraft };
 			if (['listen', 'port', 'paths'].includes(key)) attrs.inputmode = 'numeric';
+			if (extra && extra.keydown) attrs.keydown = extra.keydown;
 			const elem = fields[key] = options ? E('select', attrs, options.map(([k, v]) => E('option', { value: k }, text(v)))) :
 				E('input', Object.assign(attrs, { 'type': ['password', 'link'].includes(key) ? 'password' : 'text', 'placeholder': hint || '' }));
 			hints[key] = E('small', { 'id': id + '-hint', 'class': 'ts-error' });
-			return E('div', { 'class': 'ts-field' }, [E('label', { 'for': id }, text(label)), E('div', {}, [elem, hints[key]])]);
+			let controlNode = elem;
+			if (key === 'password' && writable) {
+				const peek = E('button', { 'type': 'button', 'class': 'ts-peek', 'aria-label': '显示或隐藏密码', 'click': () => {
+					const show = elem.type === 'password';
+					elem.type = show ? 'text' : 'password';
+					peek.textContent = show ? '隐藏' : '显示';
+				} }, text('显示'));
+				resetPasswordPeek = () => { elem.type = 'password'; peek.textContent = '显示'; };
+				controlNode = E('div', { 'class': 'ts-control' }, [elem, peek]);
+			}
+			const row = fieldRows[key] = E('div', { 'class': 'ts-field' }, [E('label', { 'for': id }, text(label)), E('div', {}, [controlNode, hints[key]])]);
+			return row;
 		}
 
 		function settings() {
@@ -438,11 +512,46 @@ return view.extend({
 			const changes = Object.keys(c).filter(k => c[k] !== (baseline.config[k] || (k === 'listen' ? '10808' : '')));
 			if (fields.password.value) changes.push('password');
 			draftDirty = !!(fields.link.value || changes.length);
-			draft.textContent = fields.link.value ? '有待解析的分享链接' : changes.length ? changes.length + ' 项修改未保存' : '暂无修改';
+			const draftText = fields.link.value ? '有待解析的分享链接' : changes.length ? changes.length + ' 项修改未保存' : '暂无修改';
+			if (draftText !== lastDraftText) {
+				lastDraftText = draftText;
+				draft.textContent = draftText;
+			}
+			if (draftDirty !== lastDraftDirty) {
+				lastDraftDirty = draftDirty;
+				setClass(draft, 'ts-draft' + (draftDirty ? ' ts-dirty' : ''));
+			}
 			const errors = validating ? insights.issues(c, fields.password.value, baseline.config, baseline.credential) : {};
+			let nodeDraft = !!fields.link.value, transportDraft = false, nodeErr = false, transportErr = false;
+			for (const key of changes) {
+				if (NODE_KEYS.has(key)) nodeDraft = true;
+				if (TRANSPORT_KEYS.has(key)) transportDraft = true;
+			}
 			for (const key of Object.keys(fields)) {
-				fields[key].setAttribute('aria-invalid', String(!!errors[key]));
-				hints[key].textContent = errors[key] || '';
+				const invalid = !!errors[key];
+				const msg = errors[key] || '';
+				if (invalid) {
+					if (NODE_KEYS.has(key)) nodeErr = true;
+					if (TRANSPORT_KEYS.has(key)) transportErr = true;
+				}
+				if (lastFieldInvalid[key] !== invalid) {
+					lastFieldInvalid[key] = invalid;
+					fields[key].setAttribute('aria-invalid', String(invalid));
+				}
+				if (lastFieldHint[key] !== msg) {
+					lastFieldHint[key] = msg;
+					hints[key].textContent = msg;
+				}
+			}
+			if (fieldRows.sni) setClass(fieldRows.sni, 'ts-field' + (c.transport === 'udp' ? ' ts-dim' : ''));
+			if (fieldRows.paths) setClass(fieldRows.paths, 'ts-field' + (['tcp', 'auto'].includes(c.transport) ? ' ts-dim' : ''));
+			if (tabButtons[1]) {
+				const cls = 'btn cbi-button ' + (nodeErr ? 'ts-has-error' : nodeDraft ? 'ts-has-draft' : '');
+				if (cls !== lastNodeTabCls) { lastNodeTabCls = cls; setClass(tabButtons[1], cls); }
+			}
+			if (tabButtons[2]) {
+				const cls = 'btn cbi-button ' + (transportErr ? 'ts-has-error' : transportDraft ? 'ts-has-draft' : '');
+				if (cls !== lastTransportTabCls) { lastTransportTabCls = cls; setClass(tabButtons[2], cls); }
 			}
 			return errors;
 		}
@@ -475,7 +584,7 @@ return view.extend({
 			if (first) {
 				select(['paths', 'sni'].includes(first) ? 2 : 1);
 				feedback.textContent = '请先修正标出的 ' + Object.keys(errors).length + ' 项设置。';
-				if (fields[first].focus) fields[first].focus();
+				fields[first].focus?.();
 				return;
 			}
 			const c = settings(), password = fields.password.value, rev = revision;
@@ -488,7 +597,7 @@ return view.extend({
 					apply ? '已保存并请求启动，请查看概览。' : '已保存，未重启服务。', true));
 		}
 
-		const libraryPage = E('div'), corePage = E('div');
+		const libraryPage = E('div', { 'class': 'ts-page' }), corePage = E('div', { 'class': 'ts-page' });
 		const alias = E('input', { id: 'ts-alias', type: 'text', maxlength: 48, autocomplete: 'off', placeholder: '例如：东京 · 主线' });
 		const subscription = E('input', { id: 'ts-subscription', type: 'password', maxlength: 4096, spellcheck: 'false', autocomplete: 'new-password', placeholder: 'https://…' });
 		let librarySequence = 0, coreSequence = 0, libraryQuery = '', librarySource = 0;
@@ -571,7 +680,6 @@ return view.extend({
 			// A bookmarked subscription and its source may describe the same
 			// saved endpoint, settings and secret. Keep only one primary marker.
 			const saved = nodes.find(n => n.current && !n.remote) || nodes.find(n => n.current);
-			const grid = E('div', { 'class': 'ts-library' });
 			const count = E('small', { 'class': 'ts-badge', 'aria-live': 'polite' });
 			const summary = E('div', { 'class': 'ts-selection' });
 			updateSelection = () => {
@@ -584,7 +692,7 @@ return view.extend({
 			};
 			updateSelection();
 			const shortcuts = [button('刷新节点库', refreshLibrary)];
-			if (writable && nodes.length > 5) shortcuts.push(button('管理订阅', () => subscription.scrollIntoView({ block: 'center' })));
+			if (writable && nodes.length > 5) shortcuts.push(button('管理订阅', () => subscription.scrollIntoView?.({ block: 'center' })));
 			if (writable) {
 				if (book.revision && (!saved || saved.remote)) shortcuts.push(button('收藏当前', () => {
 					const name = E('input', { id: 'ts-current-name', type: 'text', maxlength: 48, placeholder: '节点名称', autocomplete: 'off' });
@@ -598,32 +706,45 @@ return view.extend({
 			search.value = libraryQuery;
 			const filters = ['全部', '手动', '订阅'].map((label, i) => button(label, () => { librarySource = i; draw(); }));
 			function resetFilter() { librarySource = 0; search.value = libraryQuery = ''; draw(); }
+
+			// Build card DOM and searchable haystack once; filter by toggling hidden.
+			const entries = nodes.map(n => {
+				const preview = link.preview(n.config, false);
+				const endpoint = preview[0][1];
+				const buttons = [];
+				if (n === saved) buttons.push(E('strong', { 'class': 'ts-selected' }, text('✓ 当前保存')));
+				else if (n.current) buttons.push(E('small', { 'class': 'ts-badge' }, text('与保存值相同')));
+				else if (writable) {
+					const pick = button('选择节点', () => chooseProfile(book, n), 'ts-pick');
+					pick.setAttribute('aria-label', '选择节点 ' + n.name + ' · ' + endpoint);
+					buttons.push(pick);
+				}
+				if (writable && !n.remote) buttons.push(button('移除', () => confirmAction('移除手动节点？',
+					note('只从节点库移除「' + n.name + '」及其凭据副本，不改变当前配置。'), '确认移除', () => editLibrary(book, 'delete', { id: n.id })), 'ts-remove'));
+				const card = E('div', { 'class': 'ts-profile' + (n === saved ? ' ts-current' : '') }, [
+					E('div', { 'class': 'ts-identity' }, [E('strong', {}, text(n.name)),
+						E('small', { 'class': 'ts-badge ' + (n.remote ? 'ts-badge-remote' : 'ts-badge-manual') }, text(n.remote ? '订阅' : '手动')),
+						E('span', { 'class': 'ts-endpoint' }, text(endpoint))]),
+					E('small', { 'class': 'ts-protocol' }, text(preview[3][1] + ' · 混淆 ' + preview[5][1])),
+					...(buttons.length ? [actions(...buttons)] : [])]);
+				return { node: card, remote: !!n.remote, haystack: (n.name + ' ' + endpoint).toLowerCase() };
+			});
+			const emptyState = E('div', { 'class': 'ts-empty' }, nodes.length ?
+				[note('没有匹配的节点。'), button('清除筛选', resetFilter)] :
+				[note('还没有节点。添加手动节点、收藏当前配置，或从下方导入订阅。')]);
+			const grid = E('div', { 'class': 'ts-library' }, [...entries.map(e => e.node), emptyState]);
 			function draw() {
 				filters.forEach((b, i) => b.setAttribute('aria-pressed', String(librarySource === i)));
 				const query = libraryQuery.trim().toLowerCase();
-				const matches = nodes.filter(n => (!librarySource || librarySource === (n.remote ? 2 : 1)) &&
-					(n.name + ' ' + link.preview(n.config, false)[0][1]).toLowerCase().includes(query));
-				count.textContent = matches.length + ' / ' + nodes.length;
-				grid.replaceChildren(...matches.map(n => {
-					const buttons = [];
-					if (n === saved) buttons.push(E('strong', { 'class': 'ts-selected' }, text('✓ 当前保存')));
-					else if (n.current) buttons.push(E('small', { 'class': 'ts-badge' }, text('与保存值相同')));
-					else if (writable) {
-						const pick = button('选择节点', () => chooseProfile(book, n), 'ts-pick');
-						pick.setAttribute('aria-label', '选择节点 ' + n.name + ' · ' + link.preview(n.config, false)[0][1]);
-						buttons.push(pick);
-					}
-					if (writable && !n.remote) buttons.push(button('移除', () => confirmAction('移除手动节点？',
-						note('只从节点库移除「' + n.name + '」及其凭据副本，不改变当前配置。'), '确认移除', () => editLibrary(book, 'delete', { id: n.id })), 'ts-remove'));
-					const preview = link.preview(n.config, false);
-					return E('div', { 'class': 'ts-profile' + (n === saved ? ' ts-current' : '') }, [
-						E('div', { 'class': 'ts-identity' }, [E('strong', {}, text(n.name)), E('small', { 'class': 'ts-badge' }, text(n.remote ? '订阅' : '手动')),
-							E('span', { 'class': 'ts-endpoint' }, text(preview[0][1]))]),
-						E('small', { 'class': 'ts-protocol' }, text(preview[3][1] + ' · 混淆 ' + preview[5][1])),
-						...(buttons.length ? [actions(...buttons)] : [])]);
-				}));
-				if (!matches.length) grid.append(E('div', { 'class': 'ts-empty' }, nodes.length ?
-					[note('没有匹配的节点。'), button('清除筛选', resetFilter)] : [note('还没有节点。添加手动节点、收藏当前配置，或从下方导入订阅。')]));
+				let matched = 0;
+				for (let i = 0; i < entries.length; i++) {
+					const entry = entries[i];
+					const ok = (!librarySource || librarySource === (entry.remote ? 2 : 1)) && (!query || entry.haystack.includes(query));
+					entry.node.hidden = !ok;
+					if (ok) matched++;
+				}
+				count.textContent = matched + ' / ' + nodes.length;
+				emptyState.hidden = matched > 0;
 			}
 			draw();
 			const top = [E('div', { 'class': 'ts-toolbar' }, [heading('节点库'), actions(...shortcuts)]), summary];
@@ -632,7 +753,7 @@ return view.extend({
 			top.push(grid, E('small', { 'class': 'ts-capacity' }, text('手动 ' + (nodes.length - remote) + ' / 32　·　订阅 ' + remote + ' / 48')));
 			const sub = [heading('HTTPS 订阅'), note(book.subscribed ? '上次更新：' + new Date(book.updated).toLocaleString() : '未添加订阅。支持每行一个 tsubasa:// 链接，或整份列表的 Base64 编码。')];
 			if (writable) {
-				function sync(refresh) {
+				function syncSub(refresh) {
 					const source = refresh ? '' : subscription.value.trim();
 					if (!refresh && !/^https:\/\//i.test(source)) { feedback.textContent = '请填写 HTTPS 订阅链接。'; feedback.scrollIntoView?.({ block: 'nearest' }); return; }
 					confirmAction(refresh ? '刷新已保存的订阅？' : '获取并保存订阅？', E('div', {}, [
@@ -640,11 +761,12 @@ return view.extend({
 						warn('成功后替换原有订阅节点，不改手动节点和当前配置。不会定时请求、切换节点或重启服务。')]),
 						'确认获取', () => editLibrary(book, 'subscribe', { source }));
 				}
-				const buttons = [button(book.subscribed ? '更换订阅' : '添加订阅', () => sync(false))];
-				if (book.subscribed) buttons.push(button('更新订阅', () => sync(true), 'cbi-button-apply'),
+				const buttons = [button(book.subscribed ? '更换订阅' : '添加订阅', () => syncSub(false))];
+				if (book.subscribed) buttons.push(button('更新订阅', () => syncSub(true), 'cbi-button-apply'),
 					button('移除订阅', () => confirmAction('移除订阅？', warn('删除订阅链接和订阅节点，保留手动节点与当前保存值。'), '确认移除订阅', () => editLibrary(book, 'clear'))));
 				sub.push(E('div', { 'class': 'ts-field' }, [E('label', { 'for': 'ts-subscription' }, text('订阅链接')), subscription]),
 					note('只接受公网 HTTPS（443），不跟随跳转。跳过其他协议的节点。无可用节点或 Tsubasa 链接格式错误时保留原列表。'), actions(...buttons));
+				subscription.onkeydown = e => { if (e.key === 'Enter' && subscription.value.trim()) { e.preventDefault?.(); syncSub(false); } };
 			}
 			libraryPage.replaceChildren(section(...top), section(...sub));
 		}
@@ -714,9 +836,9 @@ return view.extend({
 				const labels = new Map([['checking', '检查中'], ['current', '无需更新'], ['deferred', '客户端未完全停止，已推迟'],
 					['downloading', '下载并校验中'], ['installing', '正在安装'], ['installed', '已完成安装'], ['failed', '更新失败，请查看诊断事件']]);
 				const time = new Date(last.at);
-				const stale = ['checking', 'downloading', 'installing'].includes(last.state) && Date.now() - time.getTime() > 180000;
-				const state = stale ? '结果未确认，请核对已安装版本' : labels.get(last.state);
-				if (state) history.push((stale || ['failed', 'deferred'].includes(last.state) ? warn : note)(
+				const staleRun = ['checking', 'downloading', 'installing'].includes(last.state) && Date.now() - time.getTime() > 180000;
+				const state = staleRun ? '结果未确认，请核对已安装版本' : labels.get(last.state);
+				if (state) history.push((staleRun || ['failed', 'deferred'].includes(last.state) ? warn : note)(
 					(last.automatic ? '自动更新' : '手动更新') + ' · ' + time.toLocaleString() + (last.target ? ' · ' + last.target : '') + ' · ' + state));
 			}
 			return section(heading('LuCI 管理包 · ' + (info.appVersion || '未知版本')),
@@ -757,33 +879,38 @@ return view.extend({
 
 		const defaults = [['', '核心默认']];
 		const toggle = defaults.concat([['true', '开启'], ['false', '关闭']]);
-		const node = E('div', {}, [section(heading('导入分享链接'),
-			field('link', '分享链接 · 仅浏览器解析', null, 'tsubasa://…'),
+		const node = E('div', { 'class': 'ts-page' }, [section(heading('导入分享链接'),
+			field('link', '分享链接 · 仅浏览器解析', null, 'tsubasa://…', writable ? {
+				keydown: e => { if (e.key === 'Enter') { e.preventDefault?.(); importLink(); } }
+			} : null),
 			writable ? actions(button('解析到表单', importLink)) : note('只读模式')),
 			section(heading('服务器与本地入口'), field('host', '服务器', null, '域名、IPv4 或 IPv6'), field('port', '服务器端口'),
 			field('password', '密码'), field('listen', '本地端口 · 127.0.0.1')),
 			...(writable ? [section(heading('另存为手动节点'), E('div', { 'class': 'ts-field' }, [E('label', { 'for': 'ts-alias' }, text('节点名称')), alias]),
 				note('使用当前节点和传输表单，需要独立密码。只收藏，不替换当前配置。'), actions(button('加入节点库', collectDraft, 'cbi-button-apply')))] : [])
 		]);
-		const transport = section(heading('传输参数'),
+		const transport = E('div', { 'class': 'ts-page' }, [section(heading('传输参数'),
 			note('可用版本见「内核」。请与 VPS 核对混淆、纠错及双端流模式。'),
 			field('transport', '传输方式', defaults.concat([['udp', 'UDP'], ['tcp', 'TCP'], ['auto', '自动 · UDP → TCP']])),
 			field('sni', 'TLS SNI', null, '仅 TCP 或自动模式'),
 			field('obfs', '混淆', defaults.concat([['none', '关闭'], ['enabled', '开启，无前缀'], ['tls', '开启，TLS 前缀']])),
 			field('paths', 'UDP 路径数', null, '1–16，留空沿用默认'), field('fec', 'FEC 纠错', toggle),
 			field('tcp', 'TCP 流', toggle), field('udp', 'UDP 流', toggle)
-		);
-		const footer = actions(draft, button('放弃修改', reloadForm), button('预览并保存', () => preview(false)), button('预览并应用', () => preview(true), 'cbi-button-apply'));
+		)]);
+		const footer = E('div', { 'class': 'ts-actions ts-footer-bar' }, [draft, button('放弃修改', reloadForm), button('预览并保存', () => preview(false)), button('预览并应用', () => preview(true), 'cbi-button-apply')]);
 		const tabs = E('nav', { 'class': 'ts-tabs', 'aria-label': 'Tsubasa 设置' });
 		const pages = [overview, node, transport, clash, diagnostics, libraryPage, corePage];
-		const tabButtons = [];
 		function select(i) {
+			activeTab = i;
 			if (!busy) feedback.textContent = '';
 			pages.forEach((page, n) => {
 				page.hidden = n !== i;
 				tabButtons[n].setAttribute('aria-pressed', String(i === n));
+				tabButtons[n].setAttribute('aria-current', i === n ? 'page' : 'false');
 			});
 			footer.hidden = !writable || (i !== 1 && i !== 2);
+			if (i === 0 && dirtyOverview) showOverview(latest);
+			if (i === 4 && dirtyDiag) showDiagnostics(latest);
 			if (pages[i] === clash) return refreshClash();
 			if (pages[i] === libraryPage) return refreshLibrary();
 			if (pages[i] === corePage) return refreshCore();
@@ -808,6 +935,7 @@ return view.extend({
 		const togglePoll = button('暂停自动刷新', () => {
 			paused = !paused;
 			togglePoll.textContent = paused ? '恢复自动刷新' : '暂停自动刷新';
+			updateSyncClass();
 			if (!paused) return refresh();
 		});
 		poll.add(() => {
@@ -816,7 +944,7 @@ return view.extend({
 		return E('div', { 'id': 'tsubasa' }, [
 			E('link', { 'rel': 'stylesheet', 'href': L.resource('tsubasa/style.css') }),
 			E('div', { 'class': 'ts-header' }, [
-				E('div', { 'class': 'ts-brand' }, [E('h2', {}, 'Tsubasa'), E('small', {}, text(writable ? 'YAMABIKO  /  SOCKS5   ·   0.5' : '只读模式'))]),
+				E('div', { 'class': 'ts-brand' }, [E('div', { 'class': 'ts-logo', 'aria-hidden': 'true' }), E('h2', {}, 'Tsubasa'), E('small', {}, text(writable ? 'YAMABIKO  /  SOCKS5   ·   0.5' : '只读模式'))]),
 				actions(sync, togglePoll, button('立即刷新', refresh))
 			]), metrics, panel
 		]);
