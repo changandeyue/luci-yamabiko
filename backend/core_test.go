@@ -11,7 +11,7 @@ import (
 )
 
 func TestCoreTargets(t *testing.T) {
-	if !compatible("1.0.0-rc.2.5") || !compatible("301.01") || coreTarget(supported) != core310 || coreTarget(core310) != core301 {
+	if !compatible("1.0.0-rc.2.5") || !compatible("301.01") || coreTarget(supported) != "" || coreTarget(core310) != "" || coreTarget(core301) != "" {
 		t.Fatal("unexpected target selection")
 	}
 	for _, s := range []string{"", "unknown", "301.1", "301.01-1", "301.01\n", "--force-overwrite", "../x.ipk"} {
@@ -124,11 +124,12 @@ func TestCoreTransaction(t *testing.T) {
 		{"failed and restore unconfirmed", true, true, false, false, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, current := range []string{supported, core301} {
+			for _, pair := range [][2]string{{supported, core301}, {core310, supported}, {core301, core310}} {
+				current, target := pair[0], pair[1]
 				calls := 0
 				var last time.Duration
-				r, err := applyCore(current, coreTarget(current), func() bool { return tc.stopped }, func(v string, step coreStep, budget time.Duration) bool {
-					want := coreTarget(current)
+				r, err := applyCore(current, target, func() bool { return tc.stopped }, func(v string, step coreStep, budget time.Duration) bool {
+					want := target
 					if step == coreRestore {
 						want = current
 					}
@@ -144,5 +145,17 @@ func TestCoreTransaction(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCoreTargetSameLineOnly(t *testing.T) {
+	original := corePackages
+	t.Cleanup(func() { corePackages = original })
+	corePackages = []corePackage{{version: "301.01"}, {version: "301.02"}, {version: "301.03"}, {version: "310.29"}}
+	if coreTarget("301.01") != "301.03" || coreTarget("301.03") != "" || coreTarget("unknown") != "" {
+		t.Fatal("wrong default release line")
+	}
+	if checkCoreFiles(t.TempDir(), "unknown", "other") {
+		t.Fatal("unknown package pair accepted")
 	}
 }

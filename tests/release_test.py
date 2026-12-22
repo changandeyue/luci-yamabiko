@@ -26,6 +26,7 @@ class ReleaseTests(unittest.TestCase):
     @patch.dict(os.environ, GITHUB_REPOSITORY=ci.REPO, GITHUB_REF='refs/heads/main', GITHUB_SHA='test',
                 GITHUB_RUN_NUMBER='12', GITHUB_EVENT_NAME='push')
     def test_publish_and_skip_unchanged(self):
+        base = ci.build.APP_VERSION.split('-')[0]
         history = {}
         calls = []
 
@@ -39,7 +40,7 @@ class ReleaseTests(unittest.TestCase):
                 patch.object(ci, 'publish', side_effect=publish), patch.object(ci, 'gh', return_value='test'), \
                 patch.object(ci.build, 'core'), patch.object(ci.build, 'app') as app:
             ci.main()
-            self.assertEqual(calls[-1], ('luci-v0.5.0-13', True))
+            self.assertEqual(calls[-1], (f'luci-v{base}-13', True))
             self.assertIn(('yamabiko-v320.01', False), calls)
             self.assertEqual(list(app.call_args.kwargs['catalog']), ['1.0.0-rc.2.5', '301.01', '310.29', '320.01'])
             calls.clear()
@@ -48,7 +49,7 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(calls, [])
             with patch.dict(os.environ, GITHUB_RUN_NUMBER='14'):
                 ci.main()
-                self.assertEqual(calls, [('luci-v0.5.0-15', True)])
+                self.assertEqual(calls, [(f'luci-v{base}-15', True)])
 
 
 if __name__ == '__main__':

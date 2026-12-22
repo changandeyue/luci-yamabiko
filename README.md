@@ -1,4 +1,4 @@
-# luci-yamabiko · luci-app-tsubasa 0.5
+# luci-yamabiko · luci-app-tsubasa 0.5.1
 
 [下载最新 LuCI 管理包](https://github.com/hurried9326/luci-yamabiko/releases/latest) · [所有 yamabiko IPK 和历史版本](https://github.com/hurried9326/luci-yamabiko/releases) · [Actions](https://github.com/hurried9326/luci-yamabiko/actions/workflows/release.yml)
 
@@ -6,13 +6,16 @@
 
 ### 构建和发布
 
-- 分支 push 自动测试并构建 LuCI IPK（Actions artifact）。main 另按 `luci-v0.5.0-N` 发布带递增 opkg 修订号的管理包，设置为 Latest。正式安装请用 Release，不要用本地测试修订号的 artifact。
+- 分支 push 自动测试并构建 LuCI IPK（Actions artifact）。main 另按 `luci-v0.5.1-N` 发布带递增 opkg 修订号的管理包，设置为 Latest。正式安装请用 Release，不要用本地测试修订号的 artifact。
+- 只构建不发版：在本次推送的最后一条提交消息中加入 `[skip release]`。仅跳过本次 push 的发布任务，不影响定时检查或手动运行。
 - 每 6 小时检查 [AFK-in-RL/yamabiko 最新稳定版](https://github.com/AFK-in-RL/yamabiko/releases/latest)，也可手动运行工作流。只接受规范版本号的 Linux amd64 归档，校验 GitHub API 的 SHA256 后打包，不执行上游二进制。首次发布补齐旧版；新版本独立发布到 `yamabiko-v<版本>`，不替换已有同名 Release。新管理包内置所有已发布核心 IPK 的校验值。定时检查无变化不发版。
 - 只需仓库自带的 `GITHUB_TOKEN`（发布任务 `contents: write`），无需 SSH 私钥、路由器凭据或第三方 token。上游遵循 PolyForm Noncommercial 1.0.0，IPK 随附 LICENSE、NOTICE 和第三方声明。构建成功不等于新协议或参数已实机兼容。
 
 ### 更新 LuCI 管理包
 
-「内核 → 检查 LuCI 更新」只读指定仓库的 GitHub 最新正式版。管理包核对版本、架构、文件名、固定下载路径和 GitHub API 提供的 SHA256；信任边界为此仓库的发布权限及 GitHub HTTPS，不是独立发布签名。管理包自动更新仅在客户端完全停止时安装，跳过相同和更低版本。安装会重载 rpcd，可能需刷新或重新登录。若状态不明请先检查 `opkg list-installed luci-app-tsubasa` 与诊断事件。
+「内核 → 检查 LuCI 更新」只读指定仓库的 GitHub 最新正式版。管理包核对版本、架构、文件名、固定下载路径和 GitHub API 提供的 SHA256；信任边界为此仓库的发布权限及 GitHub HTTPS，不是独立发布签名。安装前还会在内存中读取 IPK 内部 control，核对包名、版本和架构。管理包自动更新跳过相同和更低版本；检查到新版本但客户端未完全停止时，不下载、不安装，等待下次任务。下载后及 opkg 预检后还会复核停机状态。安装会重载 rpcd，可能需刷新或重新登录。若状态不明请先检查 `opkg list-installed luci-app-tsubasa` 与诊断事件。
+
+「内核」页显示本次开机以来最近一次自动更新或手动安装任务的时间、版本和状态。重新检查可刷新读数；超过三分钟未完成的任务显示结果未确认，不代表失败，也不会自动重试。状态保存在 `/var/run/tsubasa.update.json`，不包含下载地址或凭据。
 
 可在 OpenWrt「系统 → 计划任务」中添加以下一行，每天设备时间 04:23 检查并自动更新 LuCI，删除该行即可关闭。软件包本身不覆盖用户的 crontab。请仅在信任该仓库持续发布权限时启用。
 
@@ -30,7 +33,7 @@
 ### 管理核心
 
 - 「内核」页可单独更新 LuCI 管理包和 **yamabiko 客户端**，不更新 Linux、Mihomo 或 VPS。核心切换只支持项目构建且 SHA256 与管理器内置值一致的版本。上游 [yamabiko GitHub Releases](https://github.com/AFK-in-RL/yamabiko/releases) 的 Linux tar.gz 不是 IPK，不能直接安装。
-- 打开「内核」或点击「重新检查」只核对本地状态，不联网。运行中可以「预下载配套包」。确认双端兼容、预留 tmpfs 和 overlay 空间，切回其他代理，在概览停止客户端。回到「内核」选择「一键升级」或「回退内核」，确认后自动下载缺少的 IPK、校验、预演安装并切换版本。不需要浏览器上传文件。缺少软件源、任一包不可用或校验失败都不安装。
+- 打开「内核」或点击「重新检查」只核对本地状态，不联网。只预选同一系列（首段版本号相同）的更高版本，跨系列和回退必须手选。系列相同也不保证协议兼容。运行中可以「预下载配套包」。预下载后或在当前页面切回概览再返回，保留目标版本。确认双端兼容、预留 tmpfs 和 overlay 空间，切回其他代理，在概览停止客户端。回到「内核」选择「一键升级」或「回退内核」，确认后自动下载缺少的 IPK、校验、预演安装并切换版本。不需要浏览器上传文件。缺少软件源、任一包不可用或校验失败都不安装。
 - 只接受 HTTPS 443；固定 GitHub API、项目 Release 及其附件 CDN 允许通过 OpenClash Fake-IP 访问，验证系统 CA 和原域名，订阅及其他镜像仍要求公网 IPv4，每个包最多 8 MiB、下载限时 14 秒；除 GitHub Releases 到 `release-assets.githubusercontent.com` 的一次跳转外不跟随重定向。校验成功才发布到 `/var/run/tsubasa-cores/`，重启后缓存清除。保留对 `/tmp` 已有同名包的兼容，安装前在私有目录重新复制并校验两包。
 - 安装要求 procd 完全注销，先 `opkg --noaction`，安装后验证版本，失败尝试恢复。不要断电。若超时或状态不明，请检查 `opkg list-installed yamabiko` 和 `yamabiko -version`，不要盲目重试。升级后需手动启动并检测出口。
 
@@ -46,7 +49,7 @@
 ### 节点库
 
 - 当前配置仍独立保存。使用「节点库 → 收藏当前」复制保存值，或「节点」填写服务器、密码和名称并设置传输项，选择「加入节点库」。最多 32 个手动节点，另支持 48 个订阅节点。所有节点共用当前本地端口，未配置时为 `10808`。按手动 / 订阅来源、名称、端点或端口筛选，仅在浏览器内执行；刷新列表保留筛选。顶部区分已保存、已应用、待重启与未启动。
-- 一次只运行一个节点。点击节点行或「选择节点」先对照当前与目标端点、传输及生效范围，取消不写入。独立模式可仅改保存值，或明确切换并启动。选中不同节点时，未入库的原配置会先收藏（需留出一个手动名额）。移除收藏或订阅不会删除当前独立保存值。切换会丢弃未保存的表单草稿。
+- 一次只运行一个节点。点击节点行或「选择节点」先对照当前与目标端点、传输及生效范围，取消不写入。独立模式可仅改保存值，或明确切换并启动。立即应用时，后端会在写入前核对已确认的进程实例或完全停止状态；客户端已重启或状态不明时需刷新重选。收藏与订阅记录完全相同时仅标记一个「当前保存」，其余标记为「与保存值相同」。选中不同节点时，未入库的原配置会先收藏（需留出一个手动名额）。移除收藏或订阅不会删除当前独立保存值。切换会丢弃未保存的表单草稿。
 - OpenClash 仍只使用一个回环入口，不将订阅节点逐个注入用户策略组。**先手动将父组切回其他选项并停止 Tsubasa**，确认原联动有效后再切换。仅接受符合防回环条件的公网 IPv4，预检新路由与 nft 规则并保留本地端口。确认后手动启动，启动前会重新安装并核对新端点保护。若联动状态、当前选择或路由无法核实则拒绝，不能用订阅绕过限制。若更新联动记录失败，请保持停机，重新核对联动并预览。
 
 ### HTTPS 订阅
@@ -106,7 +109,7 @@ python tools/link_check.py wrt --parent "节点选择"
 cd /tmp
 sha256sum -c SHA256SUMS && \
 opkg install ./yamabiko_1.0.0-rc.2.5-1_x86_64.ipk && \
-opkg install ./luci-app-tsubasa_0.5.0-1_x86_64.ipk
+opkg install ./luci-app-tsubasa_0.5.1-1_x86_64.ipk
 yamabiko -version
 ubus -v list tsubasa
 ubus call tsubasa status
@@ -148,11 +151,12 @@ ubus call tsubasa status
 
 ## 本地构建与复测
 
-Python 3.10+、Go 1.22+、curl。首次安装示例使用本地版本 `0.5.0-1`，Release 请替换为实际文件名。无需 SDK、WSL、npm 或第三方 Python 包。`build.py app` 只构建管理包，`build.py core` 只打包已缓存核心，`--download` 明确允许下载缺失的固定版本。构建会更新当前版本的 `dist/SHA256SUMS`，并核对 [yamabiko 上游归档](https://github.com/AFK-in-RL/yamabiko/releases/tag/v1.0.0-rc.2.5) 的 SHA256，核心包内含 PolyForm Noncommercial 1.0.0、NOTICE 和第三方许可。
+Python 3.10+、Go 1.22+、curl。首次安装示例使用本地版本 `0.5.1-1`，Release 请替换为实际文件名。无需 SDK、WSL、npm 或第三方 Python 包。`build.py app` 只构建管理包，`build.py core` 只打包已缓存核心，`--download` 明确允许下载缺失的固定版本。构建会更新当前版本的 `dist/SHA256SUMS`，并核对 [yamabiko 上游归档](https://github.com/AFK-in-RL/yamabiko/releases/tag/v1.0.0-rc.2.5) 的 SHA256，核心包内含 PolyForm Noncommercial 1.0.0、NOTICE 和第三方许可。
 
 ```powershell
 python build.py --download
 python tests/packages.py -v
+python tests/release_test.py -v
 node --test tests/view.test.cjs
 go test -count=1 -v ./backend
 ```

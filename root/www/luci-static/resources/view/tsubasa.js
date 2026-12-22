@@ -19,7 +19,7 @@ const rollback = method('rollback', ['revision', 'apply']);
 const service = method('service', ['action']);
 const purge = method('purge', ['revision', 'generation']);
 const library = method('library');
-const profile = method('profile', ['action', 'revision', 'generation', 'id', 'name', 'config', 'password', 'source', 'apply']);
+const profile = method('profile', ['action', 'revision', 'generation', 'id', 'name', 'config', 'password', 'source', 'instance', 'apply']);
 const coreInfo = method('coreInfo', ['target']);
 const appCheck = method('appCheck');
 const appInstall = method('appInstall', ['target']);
@@ -497,13 +497,13 @@ return view.extend({
 			return operate(async () => {
 				const changing = action === 'select';
 				if (changing && (libraryChanged(book) || (options.apply &&
-					(options.running !== latest.running || options.instance !== latest.instance)))) {
+					(!latest.procd || options.running !== latest.running || options.instance !== latest.instance || (!latest.running && latest.registered))))) {
 					feedback.textContent = '配置或进程已改变，请刷新后重新选择。';
 					return;
 				}
 				if (action === 'subscribe') feedback.textContent = '正在通过 HTTPS 获取并校验订阅…';
 				const result = await profile(action, book.revision, book.generation || '', options.id || '', options.name || '',
-					options.config || {}, options.password || '', options.source || '', !!options.apply);
+					options.config || {}, options.password || '', options.source || '', options.apply ? (options.running ? options.instance : 'stopped') : '', !!options.apply);
 				if (!result.saved && !result.ok) { feedback.textContent = result.error || '节点库操作失败，请刷新后重试。'; return; }
 				if (action === 'subscribe' || action === 'clear') subscription.value = '';
 				if (action === 'add' || result.saved) fields.password.value = fields.link.value = '';
@@ -557,13 +557,20 @@ return view.extend({
 			if (linked) content.push((blocked ? warn : note)('已联动：先在 OpenClash 切回其他选项并完全停止客户端，再切换保存值。切换后需手动启动以更新防护。'));
 			else content.push(note('仅切换保存值不会中断连接。' + (latest.running ? '立即应用会重启客户端，现有连接将中断。' : '切换并启动会使用新节点立即启动客户端。')));
 			if (!blocked) controls.push(button('仅切换保存值', () => choose(false), linked ? 'cbi-button-apply' : ''));
-			if (!linked) controls.push(button(latest.running ? '切换并重启' : '切换并启动', () => choose(true), 'cbi-button-apply'));
+			if (!linked) {
+				if (latest.procd && (running ? instance : !latest.registered))
+					controls.push(button(running ? '切换并重启' : '切换并启动', () => choose(true), 'cbi-button-apply'));
+				else content.push(warn('暂时无法确认进程状态，只能保存。请刷新后再启动或重启。'));
+			}
 			ui.showModal('选择节点', [...content, actions(...controls)]);
 		}
 
 		function displayLibrary(book) {
 			const nodes = book.nodes || [];
 			const remote = nodes.filter(n => n.remote).length;
+			// A bookmarked subscription and its source may describe the same
+			// saved endpoint, settings and secret. Keep only one primary marker.
+			const saved = nodes.find(n => n.current && !n.remote) || nodes.find(n => n.current);
 			const grid = E('div', { 'class': 'ts-library' });
 			const count = E('small', { 'class': 'ts-badge', 'aria-live': 'polite' });
 			const summary = E('div', { 'class': 'ts-selection' });
@@ -579,7 +586,7 @@ return view.extend({
 			const shortcuts = [button('刷新节点库', refreshLibrary)];
 			if (writable && nodes.length > 5) shortcuts.push(button('管理订阅', () => subscription.scrollIntoView({ block: 'center' })));
 			if (writable) {
-				if (book.revision) shortcuts.push(button('收藏当前', () => {
+				if (book.revision && (!saved || saved.remote)) shortcuts.push(button('收藏当前', () => {
 					const name = E('input', { id: 'ts-current-name', type: 'text', maxlength: 48, placeholder: '节点名称', autocomplete: 'off' });
 					confirmAction('收藏当前保存的配置', E('div', {}, [note('复制保存值与凭据，不读取未保存的草稿。'), name]),
 						'确认收藏', () => editLibrary(book, 'current', { name: name.value.trim() }));
@@ -599,7 +606,8 @@ return view.extend({
 				count.textContent = matches.length + ' / ' + nodes.length;
 				grid.replaceChildren(...matches.map(n => {
 					const buttons = [];
-					if (n.current) buttons.push(E('strong', { 'class': 'ts-selected' }, text('✓ 当前保存')));
+					if (n === saved) buttons.push(E('strong', { 'class': 'ts-selected' }, text('✓ 当前保存')));
+					else if (n.current) buttons.push(E('small', { 'class': 'ts-badge' }, text('与保存值相同')));
 					else if (writable) {
 						const pick = button('选择节点', () => chooseProfile(book, n), 'ts-pick');
 						pick.setAttribute('aria-label', '选择节点 ' + n.name + ' · ' + link.preview(n.config, false)[0][1]);
@@ -608,7 +616,7 @@ return view.extend({
 					if (writable && !n.remote) buttons.push(button('移除', () => confirmAction('移除手动节点？',
 						note('只从节点库移除「' + n.name + '」及其凭据副本，不改变当前配置。'), '确认移除', () => editLibrary(book, 'delete', { id: n.id })), 'ts-remove'));
 					const preview = link.preview(n.config, false);
-					return E('div', { 'class': 'ts-profile' + (n.current ? ' ts-current' : '') }, [
+					return E('div', { 'class': 'ts-profile' + (n === saved ? ' ts-current' : '') }, [
 						E('div', { 'class': 'ts-identity' }, [E('strong', {}, text(n.name)), E('small', { 'class': 'ts-badge' }, text(n.remote ? '订阅' : '手动')),
 							E('span', { 'class': 'ts-endpoint' }, text(preview[0][1]))]),
 						E('small', { 'class': 'ts-protocol' }, text(preview[3][1] + ' · 混淆 ' + preview[5][1])),
@@ -657,6 +665,7 @@ return view.extend({
 			}
 		}
 
+		let chosenCore = '';
 		function switchCore(info, cacheOnly) {
 			const verb = cacheOnly ? '下载并校验' : info.downgrade ? '回退' : '升级';
 			const missing = info.missing || [];
@@ -675,6 +684,7 @@ return view.extend({
 					if (cacheOnly) { feedback.textContent = '已校验并缓存配套包，未执行安装。'; return; }
 					feedback.textContent = '正在复核版本、预检并安装 IPK，请保持供电…';
 					const result = await coreInstall(info.current, info.target);
+					if (result.ok) chosenCore = '';
 					feedback.textContent = result.ok ? '内核已' + verb + '，请手动启动客户端并检查出口。' : result.error || '未能确认安装结果，请检查安装状态。';
 				} finally {
 					await Promise.all([refreshCore(), status().then(display, markStale)]);
@@ -698,18 +708,30 @@ return view.extend({
 					result.textContent = reply.ok ? '更新任务已提交，请稍后刷新页面核对版本，失败原因见诊断事件。' : reply.error || '未能提交更新任务。';
 				}, result)), 'cbi-button-apply')));
 			}, result);
+			const history = [];
+			const last = info.lastUpdate;
+			if (last) {
+				const labels = new Map([['checking', '检查中'], ['current', '无需更新'], ['deferred', '客户端未完全停止，已推迟'],
+					['downloading', '下载并校验中'], ['installing', '正在安装'], ['installed', '已完成安装'], ['failed', '更新失败，请查看诊断事件']]);
+				const time = new Date(last.at);
+				const stale = ['checking', 'downloading', 'installing'].includes(last.state) && Date.now() - time.getTime() > 180000;
+				const state = stale ? '结果未确认，请核对已安装版本' : labels.get(last.state);
+				if (state) history.push((stale || ['failed', 'deferred'].includes(last.state) ? warn : note)(
+					(last.automatic ? '自动更新' : '手动更新') + ' · ' + time.toLocaleString() + (last.target ? ' · ' + last.target : '') + ' · ' + state));
+			}
 			return section(heading('LuCI 管理包 · ' + (info.appVersion || '未知版本')),
 				note('来源：hurried9326/luci-yamabiko · GitHub Releases。' + (info.auto ? '每日 04:23 自动检查，客户端停止时安装新管理包。' : '未设置每日自动更新。')),
-				...(writable ? [actions(button('检查 LuCI 更新', check)), result] : []));
+				...history, ...(writable ? [actions(button('检查 LuCI 更新', check)), result] : []));
 		}
 
-		async function refreshCore(target = '') {
+		async function refreshCore(target = chosenCore) {
 			const seq = ++coreSequence;
 			corePage.replaceChildren(note('正在检查核心与安装条件…'));
 			try {
 				const info = await coreInfo(target);
 				if (seq !== coreSequence) return;
-				if (info.error) { corePage.replaceChildren(warn(info.error), actions(button('重新检查', () => refreshCore()))); return; }
+				if (info.error) { chosenCore = ''; corePage.replaceChildren(warn(info.error), actions(button('重新检查', () => refreshCore()))); return; }
+				chosenCore = info.target || '';
 				const controls = [button('重新检查', () => refreshCore(info.target)), button('返回概览', () => select(0))];
 				if (writable && info.ready) controls.unshift(button(info.downgrade ? '回退内核' : '一键升级', () => switchCore(info, false), 'cbi-button-apply'));
 				else if (writable && info.available && info.missing?.length) controls.unshift(button('预下载配套包', () => switchCore(info, true)));
@@ -717,12 +739,12 @@ return view.extend({
 				if (info.target) details.push([info.downgrade ? '可回退至' : '目标版本', info.target], ['缺少的 IPK', info.missing?.join('、') || '无']);
 				const choices = (info.versions || []).filter(v => v !== info.current).reverse();
 				const picker = E('select', { id: 'ts-core-version', change: e => refreshCore(e.target.value) },
-					choices.map(v => E('option', { value: v }, text(v))));
+					[E('option', { value: '' }, text('请选择目标版本')), ...choices.map(v => E('option', { value: v }, text(v)))]);
 				picker.value = info.target || '';
 				corePage.replaceChildren(appUpdates(info), E('div', { 'class': 'ts-split' }, [
 					section(heading('yamabiko 内核'), rows(details),
-						...(choices.length > 1 ? [E('div', { 'class': 'ts-field' }, [E('label', { 'for': 'ts-core-version' }, text('切换版本')), picker])] : []),
-						(info.ready ? note : warn)(info.message), actions(...controls)),
+						...(choices.length ? [E('div', { 'class': 'ts-field' }, [E('label', { 'for': 'ts-core-version' }, text('切换版本')), picker])] : []),
+						(info.ready || (!info.target && choices.length) ? note : warn)(info.message), actions(...controls)),
 					section(heading('在线升级与回退'), note('仅接受配套的 x86_64 IPK。优先复用已校验的缓存，缺包时从发布源、opkg HTTPS 源或本项目 GitHub Release 下载。'),
 						warn('310 系列与 301.01、300 和旧版服务端不互通。切换前务必确认 VPS 版本。'),
 						note('升级前请切回其他策略，在概览停止客户端，再重新检查。仅更新客户端，不修改服务端或 OpenClash。'),

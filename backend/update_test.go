@@ -33,6 +33,20 @@ func TestAppReleasePolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestLastUpdateReport(t *testing.T) {
+	const good = `{"at":"2026-12-22T04:23:01Z","state":"deferred","automatic":true,"target":"0.5.1-2"}`
+	result := parseUpdateResult([]byte(good))
+	if result == nil || !result.Automatic || result.State != "deferred" || result.Target != "0.5.1-2" {
+		t.Fatal("valid updater status not recognized")
+	}
+	for _, fragment := range []string{"2026-12-22T04:23:01Z", "deferred", "0.5.1-2"} {
+		if parseUpdateResult([]byte(strings.Replace(good, fragment, "private-token", 1))) != nil {
+			t.Fatal("unexpected status data reached the client")
+		}
+	}
+}
+
 func TestFixedReleaseRequests(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()

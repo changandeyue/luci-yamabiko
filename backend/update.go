@@ -22,7 +22,7 @@ const releaseBase = "https://github.com/" + repo + "/releases/download/"
 const latestAPI = "https://api.github.com/repos/" + repo + "/releases/latest"
 const manager = "/usr/libexec/rpcd/tsubasa"
 
-var appVersion = "0.5.0-1" // build.py sets the opkg version and this value together.
+var appVersion = "0.5.1-1" // build.py sets the opkg version and this value together.
 var appPattern = regexp.MustCompile(`^([0-9]{1,8})\.([0-9]{1,8})\.([0-9]{1,8})-([0-9]{1,9})$`)
 var releaseDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
@@ -127,6 +127,9 @@ func requestAppUpdate(target string) (response, error) {
 	if !newerApp(target, appVersion) {
 		return nil, errors.New("无效的更新版本")
 	}
+	if !coreStopped() {
+		return nil, errors.New(coreStopError)
+	}
 	cmd := exec.Command("/usr/bin/setsid", manager, "update-app", target)
 	if err := cmd.Start(); err != nil {
 		return nil, errors.New("无法启动管理包更新任务，请检查 setsid")
@@ -135,22 +138,78 @@ func requestAppUpdate(target string) (response, error) {
 	return response{"ok": true}, nil
 }
 
-func updateApp(target string, automatic bool) error {
+const updateReport = "/var/run/tsubasa.update.json"
+
+// Keep only the last updater result, never remote response text or a signed
+// download location. Routine checks do not displace management events.
+type updateResult struct {
+	At        string `json:"at"`
+	Automatic bool   `json:"automatic"`
+	State     string `json:"state"`
+	Target    string `json:"target"`
+}
+
+func lastUpdate() *updateResult {
+	data, err := os.ReadFile(updateReport)
+	if err != nil {
+		return nil
+	}
+	return parseUpdateResult(data)
+}
+
+func parseUpdateResult(data []byte) *updateResult {
+	var result updateResult
+	if json.Unmarshal(data, &result) != nil {
+		return nil
+	}
+	if _, err := time.Parse(time.RFC3339, result.At); err != nil || (result.Target != "" && !appPattern.MatchString(result.Target)) {
+		return nil
+	}
+	switch result.State {
+	case "checking", "current", "deferred", "downloading", "installing", "installed", "failed":
+		return &result
+	}
+	return nil
+}
+
+func updateApp(target string, automatic bool) (err error) {
 	unlock, err := downloadLock()
 	if err != nil {
 		return errors.New("软件包下载进行中，跳过本次管理包更新")
 	}
 	defer unlock()
+	report := updateResult{Automatic: automatic}
+	setState := func(state string) {
+		report.State = state
+		report.At = time.Now().UTC().Format(time.RFC3339)
+		data, _ := json.Marshal(report)
+		_ = replace(updateReport, data, -1, -1)
+	}
+	defer func() {
+		if err != nil {
+			setState("failed")
+		}
+	}()
+	setState("checking")
 	r, err := latestApp()
 	if err != nil {
 		return err
 	}
+	report.Target = r.version
 	if !newerApp(r.version, appVersion) {
+		setState("current")
 		return nil
 	}
 	if !automatic && target != r.version {
 		return errors.New("管理包版本已改变，请重新检查")
 	}
+	// Check before downloading and again under the writer lock. The cron
+	// job may run daily for weeks without a maintenance window.
+	if !coreStopped() {
+		setState("deferred")
+		return nil
+	}
+	setState("downloading")
 	dir, err := os.MkdirTemp("/tmp", ".luci-yamabiko-")
 	if err != nil {
 		return errors.New("无法创建管理包更新目录")
@@ -164,6 +223,10 @@ func updateApp(target string, automatic bool) error {
 	}
 	if err = downloadPackage(req, tr, r.filename, r.digest, dir); err != nil {
 		return err
+	}
+	path := filepath.Join(dir, r.filename)
+	if !managerIPK(path, r.version) {
+		return errors.New("管理包内容与发布版本、包名或架构不符，未执行安装")
 	}
 	unlockRPC, err := lock()
 	if err != nil {
@@ -179,16 +242,22 @@ func updateApp(target string, automatic bool) error {
 		return errors.New("已安装管理包版本已改变，未执行升级")
 	}
 	if !coreStopped() {
-		return errors.New("客户端仍在运行或状态未知，已推迟管理包升级")
+		setState("deferred")
+		return nil
 	}
-	path := filepath.Join(dir, r.filename)
 	if exec.CommandContext(ctx, "/bin/opkg", "--noaction", "install", path).Run() != nil {
 		return errors.New("管理包 opkg 预检失败")
 	}
+	if !coreStopped() {
+		setState("deferred")
+		return nil
+	}
+	setState("installing")
 	record("正在升级 LuCI 管理包至 " + r.version)
 	if exec.Command("/bin/opkg", "install", path).Run() != nil || !installed(r.version) {
 		return errors.New("管理包升级结果异常，请检查 opkg 安装状态")
 	}
+	setState("installed")
 	record("LuCI 管理包已升级至 " + r.version)
 	return nil
 }

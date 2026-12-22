@@ -11,7 +11,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / 'dist'
-APP_VERSION = '0.5.0-1'
+APP_VERSION = '0.5.1-1'
 CORE_RELEASES = {
     '1.0.0-rc.2.5': 'c7831c600b3a5249d3f09dcf43e831deebcd3ec9501155a55fe0f0d55af15639',
     '310.29': 'eabb12d65c5f786bcd0372c85f9f6fad30993620010c9803cc29981799b071b5',

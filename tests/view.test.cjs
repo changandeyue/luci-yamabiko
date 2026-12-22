@@ -385,7 +385,7 @@ const book = {revision:'rev1',generation:'g1',nodes:[
 const cores = {ready:true, current:'1.0.0-rc.2.5',target:'301.01',available:true,missing:['1.0.0-rc.2.5','301.01'],message:'已校验'};
 
 test('Library: read on demand, local search, selection binds both revisions and requires confirmation', async () => {
-    const v = await renderView({status:()=>running,library:()=>book,profile:()=>({saved:true})});
+    const v = await renderView({status:()=>ready,library:()=>book,profile:()=>({saved:true})});
     await v.poll();
     assert.deepEqual(v.calls, []);
     await v.click('节点库');
@@ -399,6 +399,7 @@ test('Library: read on demand, local search, selection binds both revisions and 
     v.click('选择节点');
     await v.click('切换并重启');
     assert.deepEqual(v.calls[1].slice(0,5),['profile','select','rev1','g1','n2']);
+    assert.equal(v.calls[1].at(-2),ready.instance);
     assert.equal(v.calls[1].at(-1),true);
     assert(!v.calls.some(c=>c[0]==='service'));
 });
@@ -543,13 +544,60 @@ test('Core: prefetch only while running and distinguish a cached downgrade from 
     await v.click('内核');
     v.click('预下载配套包');
     await v.click('确认下载并校验');
-    assert.deepEqual(v.calls,[['coreInfo',''],['coreFetch',cores.current],['coreInfo','']]);
+    assert.deepEqual(v.calls,[['coreInfo',''],['coreFetch',cores.current],['coreInfo',cores.current]]);
     stopped=true;
     await v.click('重新检查');
     assert(!v.find('一键升级'));
     v.click('回退内核');
     await v.click('确认回退');
     assert.deepEqual(v.calls.slice(-2),[['coreInstall',cores.target,cores.current],['coreInfo','']]);
+});
+
+test('Library: duplicate subscription and manual entries expose one primary label and no redundant switch',async()=>{
+    const duplicate={...book.nodes[0],id:'duplicate',name:'Subscription clone',remote:true};
+    const v=await renderView({status:()=>ready,library:()=>({...book,nodes:[duplicate,book.nodes[0]]})});
+    await v.click('节点库');
+    assert.match(v.text(),/Subscription clone.*与保存值相同.*Home.*✓ 当前保存/);
+    assert.equal(v.text().split('✓ 当前保存').length,2);
+    assert(!v.find('选择节点') && !v.find('收藏当前'));
+});
+
+test('Library: only confirmed stopped state permits a start; unknown or respawning client only permits save',async()=>{
+    for (const [state,mayStart] of [[{...running,running:false,registered:false},true],
+        [{...running,running:false,registered:true},false],[{...running,procd:false},false],[running,false]]) {
+        const v=await renderView({status:()=>state,library:()=>book,profile:()=>({saved:true})});
+        await v.click('节点库');
+        v.click('选择节点');
+        assert(v.find('仅切换保存值'));
+        assert.equal(!!v.find('切换并启动'),mayStart);
+        assert(!v.find('切换并重启'));
+        if (mayStart) {
+            await v.click('切换并启动');
+            assert.equal(v.calls[1].at(-2),'stopped');
+        }
+    }
+});
+
+test('Updates: cross-line changes require an explicit choice; preserve it after prefetch and stop',async()=>{
+    let stopped=false;
+    const v=await renderView({coreInfo:target=>({...cores,target,versions:[cores.current,cores.target,'310.29'],
+        stopped,ready:stopped && !!target,available:!!target,missing:stopped||!target?[]:[target],
+        lastUpdate:{at:'2026-12-22T04:23:00Z',automatic:true,target:'0.5.1-2',state:'deferred'}}),coreFetch:()=>({ok:true})});
+    await v.click('内核');
+    assert.match(v.text(),/自动更新.*0.5.1-2.*已推迟/);
+    assert.equal(v.fields['ts-core-version'].value,'');
+    assert(!v.find('一键升级')&&!v.find('回退内核')&&!v.find('预下载配套包'));
+    await v.fields['ts-core-version'].attrs.change({target:{value:'301.01'}});
+    v.click('预下载配套包');
+    await v.click('确认下载并校验');
+    assert.equal(v.fields['ts-core-version'].value,'301.01');
+    v.click('概览');
+    stopped=true;
+    await v.click('内核');
+    assert.deepEqual(v.calls.at(-1),['coreInfo','301.01']);
+    v.click('一键升级');
+    assert.match(v.text(),/目标版本301.01/);
+    assert.doesNotMatch(v.text(),/310.29/);
 });
 
 test('Updates: select catalog target and confirm only the checked LuCI version',async()=>{

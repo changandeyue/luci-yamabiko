@@ -72,12 +72,20 @@ func coreIndex(v string) int {
 }
 func compatible(v string) bool { return coreIndex(v) >= 0 }
 
+// A different release line can require a different server. Do not offer a
+// cross-line migration or a downgrade until the user picks that version.
 func coreTarget(current string) string {
-	i := len(corePackages) - 1
-	if current == corePackages[i].version {
-		i--
+	index := coreIndex(current)
+	if index < 0 {
+		return ""
 	}
-	return corePackages[i].version
+	line, _, _ := strings.Cut(current, ".")
+	for i := len(corePackages) - 1; i > index; i-- {
+		if strings.HasPrefix(corePackages[i].version, line+".") {
+			return corePackages[i].version
+		}
+	}
+	return ""
 }
 
 // A guard-only registration or a main instance in respawn backoff also blocks
@@ -133,6 +141,9 @@ func checkCorePackage(p corePackage, source, dir string) bool {
 }
 
 func checkCoreFiles(dir, current, target string) bool {
+	if !compatible(current) || !compatible(target) || current == target {
+		return false
+	}
 	for _, p := range corePackages {
 		if p.version != current && p.version != target {
 			continue
@@ -158,18 +169,24 @@ func coreInfo(target string) response {
 		}
 		return response{"current": current, "ready": false, "message": "请先安装受支持的 yamabiko 版本"}
 	}
+	versions := make([]string, 0, len(corePackages))
+	for _, p := range corePackages {
+		versions = append(versions, p.version)
+	}
 	if target == "" {
 		target = coreTarget(current)
+		if target == "" {
+			return response{"current": current, "versions": versions, "target": "", "ready": false, "stopped": coreStopped(),
+				"message": "当前版本系列没有更新。跨系列切换或回退时，请先选择目标版本。"}
+		}
 	}
 	if !compatible(target) || target == current {
 		return response{"error": "目标版本已变化，请刷新"}
 	}
-	versions := []string{}
 	missing := []string{}
 	available := true
 	var urls map[string]string
 	for _, p := range corePackages {
-		versions = append(versions, p.version)
 		if p.version != current && p.version != target {
 			continue
 		}

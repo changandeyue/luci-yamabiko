@@ -230,7 +230,7 @@ func profileChange(req request) (response, error) {
 			return nil, errChanged
 		}
 		if req.Action == "select" {
-			return selectProfile(c, b, b.Nodes[i], req.Apply)
+			return selectProfile(c, b, b.Nodes[i], req.Apply, req.Instance)
 		}
 		if b.Nodes[i].Remote {
 			return nil, errors.New("订阅节点请通过更新或移除订阅管理")
@@ -247,7 +247,7 @@ func profileChange(req request) (response, error) {
 
 // SOCKS mode uses a single server. Preserve the local listener, and keep a
 // copy of a standalone saved generation when it isn't already in the list.
-func selectProfile(c saved, b library, p profile, apply bool) (response, error) {
+func selectProfile(c saved, b library, p profile, apply bool, expected string) (response, error) {
 	p.Config.Listen = listenFor(c)
 	pw := c.password()
 	if p.matches(c, pw) {
@@ -273,6 +273,11 @@ func selectProfile(c saved, b library, p profile, apply bool) (response, error) 
 		if !coreStopped() {
 			return nil, errChanged
 		}
+	}
+	// The browser poll may be ten seconds old. Recheck under the writer lock
+	// before even the automatic backup can change the library generation.
+	if apply && !confirmedInstance(expected) {
+		return nil, errors.New("客户端实例已改变或状态未知，请刷新后重新选择节点")
 	}
 	known := false
 	for _, v := range b.Nodes {
@@ -307,4 +312,17 @@ func selectProfile(c saved, b library, p profile, apply bool) (response, error) 
 	}
 	record("已切换联动节点，等待手动启动并更新出口保护")
 	return response{"saved": true}, nil
+}
+
+// A missing instance is not proof that the service has stopped. A registered
+// procd instance in respawn backoff must not be treated as a fresh start.
+func confirmedInstance(expected string) bool {
+	if expected == "stopped" {
+		return coreStopped()
+	}
+	if expected == "" {
+		return false
+	}
+	id, registered, err := procdState()
+	return err == nil && registered && id > 0 && instanceID(id) == expected
 }

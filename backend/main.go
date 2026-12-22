@@ -193,6 +193,7 @@ func call(method string, input io.Reader) (response, error) {
 	if method == "coreInfo" {
 		r := coreInfo(req.Target)
 		r["appVersion"] = appVersion
+		r["lastUpdate"] = lastUpdate()
 		cron, _ := os.ReadFile("/etc/crontabs/root")
 		r["auto"] = strings.Contains("\n"+string(cron)+"\n", "\n23 4 * * * [ -x "+manager+" ] && "+manager+" auto-update\n")
 		if r["stopped"] == nil {
@@ -263,7 +264,7 @@ func main() {
 	case len(args) == 1 && args[0] == "list":
 		out.Encode(response{
 			"coreFetch": response{"target": ""}, "coreInfo": response{"target": ""}, "coreInstall": response{"current": "", "target": ""}, "appCheck": response{}, "appInstall": response{"target": ""}, "library": response{},
-			"profile":   response{"action": "", "revision": "", "generation": "", "id": "", "name": "", "config": response{}, "password": "", "source": "", "apply": false},
+			"profile":   response{"action": "", "revision": "", "generation": "", "id": "", "name": "", "config": response{}, "password": "", "source": "", "instance": "", "apply": false},
 			"exitCheck": response{"revision": "", "instance": ""},
 			"status":    response{}, "routeCheck": response{}, "save": response{"config": response{}, "password": "", "revision": "", "apply": false},
 			"rollbackPreview": response{"revision": ""}, "rollback": response{"revision": "", "apply": false}, "service": response{"action": ""}, "purge": response{"revision": "", "generation": ""},

@@ -174,7 +174,8 @@ sleep 1
 # Both fixture IPKs are already present. Fetch must reuse them without network.
 call coreFetch '{"target":"other"}' | grep -q '"error"' || fail unexpected-core
 expect "$(call coreFetch '{"target":"301.01"}')" ok true
-ci=$(call coreInfo)
+expect "$(call coreInfo)" ready false
+ci=$(call coreInfo '{"target":"301.01"}')
 expect "$ci" ready true
 expect "$(call coreInstall '{"current":"1.0.0-rc.2.5","target":"301.01"}')" ok true
 expect "$(call status)" version 301.01
@@ -200,6 +201,12 @@ if echo "$lib" | grep -Eq 'dummy-pass|fake-secret'; then fail library-leak; fi
 second=$(field "$lib" 'nodes[1].id')
 call profile "{\"revision\":\"$rev2\",\"generation\":\"$gen\",\"action\":\"select\",\"id\":\"$second\"}" | grep -q '"error"' || fail stale-library
 gen=$(field "$lib" generation)
+# A stopped client must reject a confirmation for a previous process even
+# if the saved configuration and library generation still match.
+call profile "{\"revision\":\"$rev2\",\"generation\":\"$gen\",\"action\":\"select\",\"id\":\"$second\",\"apply\":true,\"instance\":\"old-instance\"}" | grep -q '"error"' || fail stale-instance
+expect "$(call status)" revision "$rev2"
+expect "$(call status)" registered false
+expect "$(call library)" generation "$gen"
 expect "$(call profile "{\"revision\":\"$rev2\",\"generation\":\"$gen\",\"action\":\"select\",\"id\":\"$second\"}")" saved true
 st=$(call status)
 expect "$st" config.host 192.0.2.2

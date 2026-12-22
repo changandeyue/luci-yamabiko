@@ -2,9 +2,13 @@ import io
 import json
 from pathlib import Path
 import tarfile
+import sys
 import unittest
 
-DIST = Path(__file__).resolve().parents[1] / 'dist'
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from build import APP_VERSION, CORE_RELEASES, DIST
+
+MANAGER = f'luci-app-tsubasa_{APP_VERSION}_x86_64.ipk'
 
 
 def unpack(data):
@@ -34,12 +38,12 @@ class Packages(unittest.TestCase):
         import hashlib
         manifest = (DIST / 'SHA256SUMS').read_bytes()
         self.assertNotIn(b'\r', manifest)
-        names = ['luci-app-tsubasa_0.5.0-1_x86_64.ipk', 'yamabiko_1.0.0-rc.2.5-1_x86_64.ipk', 'yamabiko_310.29-1_x86_64.ipk', 'yamabiko_301.01-1_x86_64.ipk']
+        names = [MANAGER, *(f'yamabiko_{v}-1_x86_64.ipk' for v in CORE_RELEASES)]
         expected = ''.join(f'{hashlib.sha256((DIST / n).read_bytes()).hexdigest()}  {n}\n' for n in names)
         self.assertEqual(manifest.decode('ascii'), expected)
 
     def test_manager(self):
-        files = self.check_ipk('luci-app-tsubasa_0.5.0-1_x86_64.ipk', 'usr/libexec/rpcd/tsubasa')
+        files = self.check_ipk(MANAGER, 'usr/libexec/rpcd/tsubasa')
         self.assertEqual(files['usr/libexec/rpcd'], (0o755, None))
         self.assertEqual(files['etc/init.d/tsubasa'][0], 0o755)
         for asset in ['view/tsubasa.js', 'tsubasa/insights.js', 'tsubasa/link.js', 'tsubasa/style.css']:
@@ -57,7 +61,7 @@ class Packages(unittest.TestCase):
                          {'service','save','rollbackPreview','rollback','purge','clashPreview','clashApply','clashDisable','exitCheck','coreInstall','profile','coreFetch','appCheck','appInstall'})
 
     def test_core(self):
-        for ver in ('1.0.0-rc.2.5', '301.01','310.29'):
+        for ver in CORE_RELEASES:
             self.check_core(ver)
 
     def check_core(self, ver):
