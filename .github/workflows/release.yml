@@ -1,8 +1,15 @@
 name: Build LuCI and yamabiko (ARM64)
 on:
   workflow_dispatch:
+    inputs:
+      core_version:
+        description: '指定 yamabiko 版本号（留空则自动获取上游最新版），如 310.34'
+        required: false
+        default: ''
   push:
     branches: ['main']
+  schedule:
+    - cron: '23 */6 * * *'
 
 permissions:
   contents: write
@@ -21,21 +28,36 @@ jobs:
           go-version: '1.25.x'
           cache: false
 
+      - name: Resolve target yamabiko version
+        id: version
+        run: |
+          if [ -n "${{ inputs.core_version }}" ]; then
+            VER="${{ inputs.core_version }}"
+          else
+            VER=$(curl -fsSL https://api.github.com/repos/AFK-in-RL/yamabiko/releases/latest \
+              | python3 -c "import sys, json; print(json.load(sys.stdin)['tag_name'])")
+          fi
+          VER="${VER#v}"
+          echo "core_version=$VER" >> "$GITHUB_OUTPUT"
+          echo "将编译对应版本: $VER"
+
       - name: Build ARM64 App and Core IPKs
+        env:
+          CORE_VERSION: ${{ steps.version.outputs.core_version }}
         run: python3 build.py all --download
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: luci-aarch64-${{ github.sha }}
+          name: luci-yamabiko-${{ steps.version.outputs.core_version }}-aarch64
           path: dist/
           if-no-files-found: error
 
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: arm64-latest
-          name: luci-yamabiko ARM64 Latest
+          tag_name: yamabiko-${{ steps.version.outputs.core_version }}
+          name: yamabiko-${{ steps.version.outputs.core_version }} (ARM64)
           files: dist/*
           draft: false
           prerelease: false
