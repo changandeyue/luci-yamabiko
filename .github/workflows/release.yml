@@ -41,10 +41,10 @@ jobs:
           echo "core_version=$VER" >> "$GITHUB_OUTPUT"
           echo "将编译对应版本: $VER"
 
-      - name: Build ARM64 App and Core IPKs
+      - name: Build ARM64 Core IPK
         env:
           CORE_VERSION: ${{ steps.version.outputs.core_version }}
-        run: python3 build.py all --download
+        run: python3 build.py core --download
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
