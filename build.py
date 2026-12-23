@@ -15,11 +15,17 @@ APP_VERSION = '0.5.1-1'
 OPKG_ARCH = 'aarch64_generic'
 GO_ARCH = 'arm64'
 
-CORE_RELEASES = {
+DEFAULT_CORE_RELEASES = {
     '1.0.0-rc.2.5': '',
     '310.29': '',
     '301.01': '',
 }
+
+env_core_version = os.environ.get('CORE_VERSION', '').strip().lstrip('v')
+if env_core_version:
+    CORE_RELEASES = {env_core_version: ''}
+else:
+    CORE_RELEASES = DEFAULT_CORE_RELEASES
 
 
 def archive(entries):
